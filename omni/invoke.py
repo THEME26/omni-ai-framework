@@ -61,9 +61,41 @@ def _path_get(obj: Any, path: str | None) -> Any:
     return cur
 
 
+def _runtime_env(user_id: int | None = 0) -> dict[str, str]:
+    """组件运行环境：进程环境变量 + 当前登录用户自己的 API Key。
+
+    models.json 中每个 provider 可声明 api_key_env（如 dashscope -> DASHSCOPE_API_KEY）；
+    多用户场景下把当前用户在该 provider 下的 Key 填入同名变量，组件模板里的
+    {{env.DASHSCOPE_API_KEY}} 因此按调用者身份解析。用户 Key 优先，未配置时回退进程环境。
+    """
+    env = dict(os.environ)
+    if not user_id:
+        return env
+    try:
+        from omni import auth
+
+        reg = cfg.load_registry(user_id=int(user_id))
+    except Exception:
+        return env
+    for pname, prov in (reg.providers or {}).items():
+        var = str((prov or {}).get("api_key_env") or "").strip() if isinstance(prov, dict) else ""
+        if not var:
+            continue
+        try:
+            key = auth.resolve_user_key(int(user_id), pname)
+        except Exception:
+            key = ""
+        if key:
+            env[var] = key
+    return env
+
+
 def _resolve(name: str, ctx: dict) -> Any:
     if name.startswith("env."):
         var = name[4:]
+        env = ctx.get("env")
+        if isinstance(env, dict) and var in env:
+            return env[var]
         if var not in os.environ:
             raise InvokeError(f"缺少环境变量: {var}")
         return os.environ[var]
@@ -520,7 +552,7 @@ def _media_result(
     resp_cfg = spec.get("response") or {}
     fname = resp_cfg.get("filename") or _filename_from_headers(headers) or filename
     if resp_cfg.get("filename"):
-        fname = str(render(resp_cfg["filename"], {"args": args, "env": os.environ}))
+        fname = str(render(resp_cfg["filename"], {"args": args, "env": _runtime_env(user_id)}))
     ext = mimetypes.guess_extension(mime or "") or ""
     fname = _clean_filename(fname or f"media{ext}", ext)
     meta = dict(meta_extra or {})
@@ -562,7 +594,7 @@ def _invoke_http(
     t0 = time.perf_counter()
     comp = {"id": cap.get("id"), "name": cap.get("name"), "type": "http"}
     eff = args if _prepared else _prepare_args(spec, args)
-    ctx: dict[str, Any] = {"args": eff, "env": os.environ}
+    ctx: dict[str, Any] = {"args": eff, "env": _runtime_env(user_id)}
     timeout = float(spec.get("timeout") or 30)
     req = _build_request(
         spec["url"],
@@ -710,7 +742,7 @@ def _invoke_command(
 ) -> dict:
     t0 = time.perf_counter()
     eff = args if _prepared else _prepare_args(spec, args)
-    ctx: dict[str, Any] = {"args": eff, "env": os.environ}
+    ctx: dict[str, Any] = {"args": eff, "env": _runtime_env(user_id)}
     cmd = str(render(spec.get("command") or "", ctx)).strip()
     if not cmd:
         raise InvokeError("命令为空")
@@ -749,7 +781,7 @@ def _invoke_command(
         raise InvokeError(f"命令退出码 {cp.returncode}: {detail}")
     duration_ms = int((time.perf_counter() - t0) * 1000)
     if spec.get("output_file"):
-        out_file = str(render(spec["output_file"], {"args": eff, "env": os.environ})).strip()
+        out_file = str(render(spec["output_file"], ctx)).strip()
         base = Path(cwd) if cwd else Path(cfg.ROOT)
         p = Path(out_file)
         if not p.is_absolute():
@@ -794,10 +826,10 @@ def _invoke_command(
     }
 
 
-def _invoke_prompt(cap: dict, spec: dict, args: dict, *, _prepared: bool = False) -> dict:
+def _invoke_prompt(cap: dict, spec: dict, args: dict, *, _prepared: bool = False, user_id: int = 0) -> dict:
     t0 = time.perf_counter()
     eff = args if _prepared else _prepare_args(spec, args)
-    ctx: dict[str, Any] = {"args": eff, "env": os.environ}
+    ctx: dict[str, Any] = {"args": eff, "env": _runtime_env(user_id)}
     text = str(render(spec.get("template") or cap.get("body") or "", ctx))
     return {
         "ok": True,
@@ -843,7 +875,7 @@ def invoke_component(
             cap, spec, checked_args, task_id=task_id, meta_extra=meta_extra, user_id=user_id, _prepared=True
         )
     if ctype == "prompt":
-        return _invoke_prompt(cap, spec, checked_args, _prepared=True)
+        return _invoke_prompt(cap, spec, checked_args, _prepared=True, user_id=user_id)
     raise InvokeError(f"不支持的组件类型: {ctype}")
 
 

@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         models.write_text(
             json.dumps(
                 {
-                    "providers": {"dashscope": {"base_url": "http://127.0.0.1:1"}},
+                    "providers": {"dashscope": {"base_url": "http://127.0.0.1:1", "api_key_env": "DASHSCOPE_API_KEY"}},
                     "tiers": {
                         "strong": {"provider": "dashscope", "model": "m"},
                         "mid": {"provider": "dashscope", "model": "m"},
@@ -196,6 +196,68 @@ class TestApiKeys(Base):
                 providers.chat(reg2, "mid", [{"role": "user", "content": "hi"}])
             self.assertIn("API Key", str(cm.exception))
         finally:
+            if old_env is not None:
+                os.environ["DASHSCOPE_API_KEY"] = old_env
+
+    def test_media_component_env_uses_user_key(self):
+        """媒体组件模板 {{env.DASHSCOPE_API_KEY}} 按当前登录用户的 Key 解析。"""
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        from omni import invoke
+
+        self._models_file()
+        old_cfg_dir = cfg.CONFIG_DIR
+        cfg.CONFIG_DIR = self.tmp
+        old_env = os.environ.pop("DASHSCOPE_API_KEY", None)
+        seen: list[str | None] = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):  # noqa: A003
+                return
+
+            def do_GET(self):  # noqa: N802
+                seen.append(self.headers.get("Authorization"))
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            spec = {
+                "type": "http",
+                "method": "GET",
+                "url": f"http://127.0.0.1:{port}/probe",
+                "headers": {"Authorization": "Bearer {{env.DASHSCOPE_API_KEY}}"},
+                "timeout": 5,
+            }
+            cap = {"id": "c_probe", "name": "probe_media", "kind": "component", "spec": spec}
+            # 用户没配 Key、进程环境也没有：渲染占位符即失败，不发请求
+            with self.assertRaises(invoke.InvokeError) as cm:
+                invoke.invoke_component(cap, {}, user_id=self.u1["id"])
+            self.assertIn("DASHSCOPE_API_KEY", str(cm.exception))
+            self.assertEqual(seen, [])
+            # 用户 Key 自动填入同名环境变量，且按用户隔离
+            auth.add_api_key(self.u1["id"], "dashscope", "sk-alice-123456")
+            auth.add_api_key(self.u2["id"], "dashscope", "sk-bob-654321")
+            invoke.invoke_component(cap, {}, user_id=self.u1["id"])
+            invoke.invoke_component(cap, {}, user_id=self.u2["id"])
+            self.assertEqual(seen, ["Bearer sk-alice-123456", "Bearer sk-bob-654321"])
+            # 未登录（user_id=0）或该用户没配 Key 时回退进程环境
+            os.environ["DASHSCOPE_API_KEY"] = "env-fallback-key"
+            invoke.invoke_component(cap, {}, user_id=0)
+            self.assertEqual(seen[-1], "Bearer env-fallback-key")
+            self.assertEqual(invoke._runtime_env(self.u1["id"])["DASHSCOPE_API_KEY"], "sk-alice-123456")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            cfg.CONFIG_DIR = old_cfg_dir
+            os.environ.pop("DASHSCOPE_API_KEY", None)
             if old_env is not None:
                 os.environ["DASHSCOPE_API_KEY"] = old_env
 

@@ -21,6 +21,7 @@
 - 模型提供方在 `config/models.json` 配置（默认 dashscope 兼容接口），角色分档与提示词在 `config/roles.json`，质量门禁与预算在 `config/policy.json`。
 - **API Key 归每个登录账号所有**：登录后在 Web「配置」页填写并保存，按账号隔离、加密存放；服务器不再预置共享 Key，`config/models.json` 只保留 `base_url`、模型映射与可选的 `api_key_env`（CLI 回退用）。
 - Key 解析顺序：当前登录用户的 Key（同 provider 可存多条；未设「首选」时按最久未使用轮换，设为首选固定优先）→ CLI 本地回退 `api_key_file` / `api_key_env`（`DASHSCOPE_API_KEY`）。
+- 媒体生成类组件（DashScope 文生图 / 图生视频 / 语音合成，模板写 `Bearer {{env.DASHSCOPE_API_KEY}}`）调用时同样按当前登录用户的 Key 解析同名环境变量，按用户隔离，未配置时回退进程环境；`python tools/register_media_components.py` 可注册这组 API 能力与本地合成组件 `compose_shots`。
 - 数据目录 `data/`（SQLite 库、素材、工作目录、`.master_key`）与 `.workbuddy/` 均已忽略，不入库。
 
 ## 3 账号与登录
