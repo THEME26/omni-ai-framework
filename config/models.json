@@ -1,0 +1,22 @@
+{
+  "providers": {
+    "dashscope": {
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key_env": "DASHSCOPE_API_KEY"
+    }
+  },
+  "tiers": {
+    "strong": {
+      "provider": "dashscope",
+      "model": "qwen4-35b-a3b"
+    },
+    "mid": {
+      "provider": "dashscope",
+      "model": "qwen4-35b-a3b"
+    },
+    "weak": {
+      "provider": "dashscope",
+      "model": "qwen4-35b-a3b"
+    }
+  }
+}

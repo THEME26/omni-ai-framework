@@ -1,0 +1,39 @@
+{
+  "version": 5,
+  "evaluators": [
+    {
+      "tier": "strong",
+      "dimension": "需求对齐",
+      "weight": 0.5,
+      "rubric": "覆盖需求要点，无遗漏，无偏题"
+    },
+    {
+      "tier": "strong",
+      "dimension": "内容质量",
+      "weight": 0.3,
+      "rubric": "准确、具体、有依据，不空泛"
+    },
+    {
+      "tier": "weak",
+      "dimension": "结构与可读",
+      "weight": 0.2,
+      "rubric": "层次清楚，表达通顺，篇幅适中"
+    }
+  ],
+  "dials": {
+    "quick": {
+      "evaluators": 1
+    },
+    "standard": {
+      "evaluators": 2
+    },
+    "extreme": {
+      "evaluators": 3
+    }
+  },
+  "budget": {
+    "default_tokens": 40000,
+    "warn_ratio": 0.8
+  },
+  "pass": 7.0
+}

@@ -1,0 +1,845 @@
+"""Web 服务：标准库 http.server，账号登录 + 多用户 API Key + 单页前端。"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
+
+from omni import auth, capabilities, config as cfg
+from omni import evolve, invoke, orchestrator, store, workspace
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+COOKIE_NAME = "omni_session"
+CSRF_HEADER = "X-Requested-With"
+CSRF_VALUE = "omni"
+LOGIN_WINDOW = 300.0
+LOGIN_MAX_FAILS = 5
+
+_login_fails: dict[str, list[float]] = {}
+_login_lock = threading.Lock()
+
+
+def path_query(raw_path: str) -> dict[str, list[str]]:
+    return parse_qs(urlsplit(raw_path).query)
+
+
+def _login_wait(ip: str) -> int:
+    """同一 IP 连续登录失败过多时返回剩余等待秒数，否则 0。"""
+    now = time.time()
+    with _login_lock:
+        ts = [t for t in _login_fails.get(ip, []) if now - t < LOGIN_WINDOW]
+        if ts:
+            _login_fails[ip] = ts
+        else:
+            _login_fails.pop(ip, None)
+        if len(ts) >= LOGIN_MAX_FAILS:
+            return max(1, int(LOGIN_WINDOW - (now - ts[-LOGIN_MAX_FAILS])))
+    return 0
+
+
+def _login_fail(ip: str) -> None:
+    with _login_lock:
+        _login_fails.setdefault(ip, []).append(time.time())
+
+
+def _login_ok(ip: str) -> None:
+    with _login_lock:
+        _login_fails.pop(ip, None)
+
+
+def _meta() -> dict:
+    """策略元信息：档位评审数、维度权重、及格线、预算与静默时长。"""
+    try:
+        policy = cfg.load_policy()
+    except Exception:
+        policy = {}
+    dials = {
+        k: int((v or {}).get("evaluators") or 0)
+        for k, v in (policy.get("dials") or {}).items()
+        if isinstance(v, dict)
+    }
+    evaluators = [
+        {
+            "dimension": str(e.get("dimension") or ""),
+            "weight": e.get("weight"),
+            "tier": str(e.get("tier") or ""),
+        }
+        for e in (policy.get("evaluators") or [])
+        if isinstance(e, dict)
+    ]
+    budget = policy.get("budget") or {}
+    return {
+        "dials": dials,
+        "evaluators": evaluators,
+        "pass": policy.get("pass", 7.0),
+        "budget": {
+            "default_tokens": budget.get("default_tokens"),
+            "warn_ratio": budget.get("warn_ratio", 0.8),
+        },
+    }
+
+
+def _ask_of(t: dict) -> dict:
+    try:
+        options = json.loads(t.get("options") or "[]")
+    except (TypeError, ValueError):
+        options = []
+    return {"options": options if isinstance(options, list) else [], "recommended": t.get("recommended") or ""}
+
+
+def _public(t: dict) -> dict:
+    out = dict(t)
+    out.pop("checkpoint", None)
+    out.pop("options", None)
+    out.pop("recommended", None)
+    out.pop("user_id", None)
+    out["ask"] = _ask_of(t)
+    return out
+
+
+def task_detail(task_id: str, user_id: int | None = None) -> dict | None:
+    t = store.get_task(task_id)
+    if not t:
+        return None
+    if user_id is not None and int(t.get("user_id") or 0) != int(user_id):
+        return None
+    artifact = None
+    if t.get("artifact_asset"):
+        a = store.get_asset(t["artifact_asset"])
+        if a:
+            meta = a["meta"]
+            artifact = {
+                "id": a["id"],
+                "state": a["state"],
+                "meta": meta,
+                "type": a.get("type") or "text",
+                "media": meta.get("media_type") or "",
+                "filename": meta.get("filename") or "",
+                "raw_url": f"/api/assets/{a['id']}/raw",
+                "text": store.asset_text(a["id"]),
+            }
+    decisions = store.task_decisions(task_id)
+    pause_kind = (t.get("pause_kind") or "") if t.get("status") == "waiting" else ""
+    if t.get("status") == "waiting" and not pause_kind:
+        for d in reversed(decisions):
+            if d["dtype"] == "ask_user":
+                pause_kind = d["choice"]
+                break
+    assets = []
+    for a in store.list_task_assets(task_id):
+        meta = a.get("meta") or {}
+        if a["source"] == "user":
+            continue
+        text = store.asset_text(a["id"])
+        assets.append(
+            {
+                "id": a["id"],
+                "state": a["state"],
+                "source": a["source"],
+                "kind": meta.get("kind") or "",
+                "title": meta.get("title") or "",
+                "chars": meta.get("chars") or len(text),
+                "compressed": bool(meta.get("digest")),
+                "final": bool(meta.get("final")) or (t.get("artifact_asset") == a["id"]),
+                "tokens": meta.get("tokens"),
+                "state": a.get("state") or "",
+                "round": meta.get("round"),
+                "parent": a.get("parent_id") or "",
+                "model": meta.get("model") or "",
+                "type": a.get("type") or "text",
+                "media": meta.get("media_type") or "",
+                "filename": meta.get("filename") or "",
+                "raw_url": f"/api/assets/{a['id']}/raw",
+                "score": meta.get("score"),
+            }
+        )
+    return {
+        "task": _public(t),
+        "decisions": decisions,
+        "evals": store.task_evals(task_id),
+        "artifact": artifact,
+        "assets": assets,
+        "pause_kind": pause_kind,
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "omni"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):  # 静默访问日志
+        return
+
+    # ---------- 基础响应 ----------
+
+    def _common_headers(self) -> None:
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+
+    def _json(self, code: int, obj, headers: dict | None = None) -> None:
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self._common_headers()
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _bytes(self, code: int, data: bytes, ctype: str, headers: dict | None = None) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self._common_headers()
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _redirect(self, location: str, headers: dict | None = None) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self._common_headers()
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+
+    # ---------- 会话 ----------
+
+    def _cookie(self, name: str) -> str:
+        raw = self.headers.get("Cookie") or ""
+        for part in raw.split(";"):
+            if "=" in part:
+                k, v = part.split("=", 1)
+                if k.strip() == name:
+                    return v.strip()
+        return ""
+
+    def _session_token(self) -> str:
+        return self._cookie(COOKIE_NAME)
+
+    def _user(self) -> dict | None:
+        token = self._session_token()
+        if not token:
+            return None
+        try:
+            return auth.session_user(token)
+        except Exception:
+            return None
+
+    def _client_ip(self) -> str:
+        xff = (self.headers.get("X-Forwarded-For") or "").strip()
+        if xff:
+            return xff.split(",")[0].strip()[:64]
+        try:
+            return str(self.client_address[0])[:64]
+        except Exception:
+            return ""
+
+    def _is_https(self) -> bool:
+        return (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https"
+
+    def _cookie_header(self, token: str, max_age: int) -> str:
+        parts = [f"{COOKIE_NAME}={token}", "Path=/", "HttpOnly", "SameSite=Lax", f"Max-Age={int(max_age)}"]
+        if self._is_https():
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def _me_payload(self, user: dict) -> dict:
+        uid = int(user["id"])
+        return {
+            "user": user,
+            "providers": cfg.list_provider_info(),
+            "key_counts": auth.key_counts(uid),
+        }
+
+    # ---------- 页面 ----------
+
+    def _page(self, name: str) -> None:
+        f = STATIC_DIR / name
+        if not f.exists():
+            return self._json(500, {"error": f"{name} missing"})
+        return self._bytes(200, f.read_bytes(), "text/html; charset=utf-8")
+
+    # ---------- GET ----------
+
+    def do_GET(self):  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        user = self._user()
+
+        if path == "/login":
+            if user:
+                return self._redirect("/")
+            return self._page("login.html")
+        if path in ("/", "/index.html"):
+            if not user:
+                return self._redirect("/login")
+            return self._page("index.html")
+        if not path.startswith("/api/"):
+            return self._json(404, {"error": "not found"})
+
+        if path == "/api/auth/me":
+            if not user:
+                return self._json(401, {"error": "未登录", "login": True})
+            return self._json(200, self._me_payload(user))
+        if not user:
+            return self._json(401, {"error": "未登录", "login": True})
+        uid = int(user["id"])
+
+        if path == "/api/tasks":
+            return self._json(200, {"tasks": [_public(t) for t in store.list_tasks(100, user_id=uid)]})
+        if path.startswith("/api/tasks/"):
+            detail = task_detail(path.rsplit("/", 1)[1], user_id=uid)
+            if detail is None:
+                return self._json(404, {"error": "not found"})
+            return self._json(200, detail)
+        if path == "/api/assets":
+            return self._json(200, {"assets": store.list_assets(200, user_id=uid)})
+        if path == "/api/patterns":
+            return self._json(200, {"patterns": store.list_patterns(200)})
+        if path == "/api/caps":
+            query = path_query(self.path)
+            kind = (query.get("kind") or [""])[0].strip().lower() or None
+            return self._json(200, {"capabilities": capabilities.list_capabilities(kind=kind)})
+        if path == "/api/export":
+            query = path_query(self.path)
+            kinds_raw = (query.get("kinds") or [""])[0]
+            names_raw = (query.get("names") or [""])[0]
+            kinds = [k for k in kinds_raw.split(",") if k.strip()] or None
+            names = [n for n in names_raw.split(",") if n.strip()] or None
+            try:
+                return self._json(200, capabilities.export_bundle(kinds=kinds, names=names))
+            except KeyError as e:
+                return self._json(404, {"error": str(e)})
+        if path == "/api/evolutions":
+            return self._json(200, {"evolutions": evolve.list_evolutions(100)})
+        if path == "/api/workspace":
+            rel = (path_query(self.path).get("path") or [""])[0]
+            try:
+                return self._json(200, {"workspace": workspace.list_dir(rel)})
+            except workspace.WorkspaceError as e:
+                return self._json(400, {"error": str(e)})
+        if path == "/api/workspace/download":
+            rel = (path_query(self.path).get("path") or [""])[0]
+            try:
+                fpath, name, mime, _size = workspace.file_for_download(rel)
+                data = fpath.read_bytes()
+            except workspace.WorkspaceError as e:
+                return self._json(400, {"error": str(e)})
+            except OSError as e:
+                return self._json(500, {"error": f"读取失败: {e}"})
+            disp = f"attachment; filename*=UTF-8''{quote(name)}"
+            return self._bytes(200, data, mime, {"Content-Disposition": disp})
+        if path == "/api/overview":
+            return self._json(
+                200,
+                {
+                    "stats": store.overview(user_id=uid),
+                    "memory": store.list_memory(30, user_id=uid),
+                    "meta": _meta(),
+                },
+            )
+        if path == "/api/memory":
+            raw_limit = (path_query(self.path).get("limit") or ["50"])[0]
+            try:
+                limit = max(1, min(200, int(raw_limit)))
+            except ValueError:
+                limit = 50
+            return self._json(200, {"memory": store.list_memory(limit, user_id=uid)})
+        if path == "/api/keys":
+            return self._json(200, {"keys": auth.list_api_keys(uid)})
+        if path == "/api/providers":
+            return self._json(200, {"providers": cfg.list_provider_info()})
+        if path == "/api/users":
+            if not user.get("is_admin"):
+                return self._json(403, {"error": "需要管理员权限"})
+            return self._json(200, {"users": auth.list_users()})
+        if path.startswith("/api/assets/") and path.endswith("/raw"):
+            aid = path[len("/api/assets/"):-len("/raw")]
+            a = store.get_asset(aid)
+            if not a or int(a.get("user_id") or 0) != uid:
+                return self._json(404, {"error": "not found"})
+            meta = a["meta"]
+            mime = meta.get("mime") or (
+                "text/plain; charset=utf-8" if a.get("type") == "text" else "application/octet-stream"
+            )
+            fname = meta.get("filename") or meta.get("title") or aid
+            disp = f"inline; filename*=UTF-8''{quote(fname)}"
+            return self._bytes(
+                200, store.asset_bytes(aid), mime, {"Content-Disposition": disp}
+            )
+        if path.startswith("/api/assets/"):
+            a = store.get_asset(path.rsplit("/", 1)[1])
+            if not a or int(a.get("user_id") or 0) != uid:
+                return self._json(404, {"error": "not found"})
+            meta = a["meta"]
+            return self._json(
+                200,
+                {
+                    "id": a["id"],
+                    "state": a["state"],
+                    "meta": meta,
+                    "type": a.get("type") or "text",
+                    "media": meta.get("media_type") or "",
+                    "filename": meta.get("filename") or "",
+                    "raw_url": f"/api/assets/{a['id']}/raw",
+                    "text": store.asset_text(a["id"]),
+                },
+            )
+        return self._json(404, {"error": "not found"})
+
+    # ---------- 上传 ----------
+
+    def _workspace_upload(self) -> None:
+        query = path_query(self.path)
+        dir_rel = (query.get("dir") or [""])[0]
+        name = (query.get("name") or [""])[0]
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._json(400, {"error": "Content-Length 非法"})
+        if length <= 0:
+            return self._json(400, {"error": "文件为空"})
+        if length > workspace.MAX_UPLOAD:
+            limit_mb = workspace.MAX_UPLOAD // (1024 * 1024)
+            return self._json(413, {"error": f"文件超过上限 {limit_mb} MB"})
+        try:
+            workspace.safe_upload_name(name)
+        except workspace.WorkspaceError as e:
+            return self._json(400, {"error": str(e)})
+        cfg.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(cfg.DATA_DIR), prefix=".upload-")
+        tmp_path = Path(tmp)
+        try:
+            remaining = length
+            with os.fdopen(fd, "wb") as f:
+                while remaining > 0:
+                    chunk = self.rfile.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    remaining -= len(chunk)
+            if remaining != 0:
+                return self._json(400, {"error": "上传中断"})
+            res = workspace.upload_path(dir_rel, name, tmp_path)
+        except workspace.WorkspaceError as e:
+            return self._json(400, {"error": str(e)})
+        except OSError as e:
+            return self._json(500, {"error": f"写入失败: {e}"})
+        finally:
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
+        return self._json(200, {"file": res})
+
+    # ---------- 登录 / 账号 ----------
+
+    def _handle_login(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            if not isinstance(body, dict):
+                raise ValueError("body")
+        except Exception:
+            return self._json(400, {"error": "bad json"})
+        ip = self._client_ip()
+        wait = _login_wait(ip)
+        if wait:
+            return self._json(
+                429, {"error": f"登录失败次数过多，请 {wait} 秒后再试"}, {"Retry-After": str(wait)}
+            )
+        username = str(body.get("username") or "").strip()
+        password = str(body.get("password") or "")
+        if not username or not password:
+            return self._json(400, {"error": "请输入用户名和密码"})
+        u = auth.authenticate(username, password)
+        if not u:
+            _login_fail(ip)
+            return self._json(401, {"error": "用户名或密码错误"})
+        _login_ok(ip)
+        token, ttl = auth.create_session(int(u["id"]), ip)
+        return self._json(200, {"user": u}, {"Set-Cookie": self._cookie_header(token, ttl)})
+
+    # ---------- POST ----------
+
+    def do_POST(self):  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        if path == "/api/auth/login":
+            return self._handle_login()
+
+        user = self._user()
+        if path == "/api/auth/logout":
+            token = self._session_token()
+            if token:
+                auth.delete_session(token)
+            return self._json(200, {"ok": True}, {"Set-Cookie": self._cookie_header("", 0)})
+        if not user:
+            return self._json(401, {"error": "未登录", "login": True})
+        if (self.headers.get(CSRF_HEADER) or "").strip().lower() != CSRF_VALUE:
+            return self._json(403, {"error": "缺少请求校验头"})
+        uid = int(user["id"])
+
+        if path == "/api/workspace/upload":
+            return self._workspace_upload()
+
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            if not isinstance(body, dict):
+                raise ValueError("body must be object")
+        except Exception:
+            return self._json(400, {"error": "bad json"})
+
+        # ---- 账号与 Key 配置 ----
+        if path == "/api/auth/password":
+            old = str(body.get("old_password") or "")
+            new = str(body.get("new_password") or "")
+            if not auth.verify_user_password(uid, old):
+                return self._json(400, {"error": "原密码错误"})
+            try:
+                auth.set_password(uid, new)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            auth.delete_user_sessions(uid, keep_token=self._session_token())
+            return self._json(200, {"ok": True})
+
+        if path == "/api/keys":
+            provider = str(body.get("provider") or "").strip()
+            key = str(body.get("key") or body.get("api_key") or "")
+            label = str(body.get("label") or "")
+            try:
+                k = auth.add_api_key(uid, provider, key, label)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"key": k})
+
+        if path == "/api/keys/delete":
+            if not auth.delete_api_key(uid, str(body.get("id") or "")):
+                return self._json(404, {"error": "not found"})
+            return self._json(200, {"deleted": True})
+
+        if path == "/api/keys/default":
+            if not auth.set_default_api_key(uid, str(body.get("id") or "")):
+                return self._json(404, {"error": "not found"})
+            return self._json(200, {"ok": True})
+
+        if path == "/api/users":
+            if not user.get("is_admin"):
+                return self._json(403, {"error": "需要管理员权限"})
+            username = str(body.get("username") or "").strip()
+            password = str(body.get("password") or "")
+            try:
+                u = auth.create_user(username, password, is_admin=bool(body.get("is_admin")))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"user": u})
+
+        if path == "/api/users/delete":
+            if not user.get("is_admin"):
+                return self._json(403, {"error": "需要管理员权限"})
+            try:
+                target_id = int(body.get("id"))
+            except (TypeError, ValueError):
+                return self._json(400, {"error": "id invalid"})
+            if target_id == uid:
+                return self._json(400, {"error": "不能删除当前登录账号"})
+            target = auth.get_user(target_id)
+            if not target:
+                return self._json(404, {"error": "not found"})
+            if target.get("is_admin") and auth.count_admins() <= 1:
+                return self._json(400, {"error": "至少保留一个管理员"})
+            auth.delete_user(target_id)
+            return self._json(200, {"deleted": True})
+
+        if path == "/api/users/password":
+            if not user.get("is_admin"):
+                return self._json(403, {"error": "需要管理员权限"})
+            try:
+                target_id = int(body.get("id"))
+                password = str(body.get("password") or "")
+            except (TypeError, ValueError):
+                return self._json(400, {"error": "id invalid"})
+            if not auth.get_user(target_id):
+                return self._json(404, {"error": "not found"})
+            try:
+                auth.set_password(target_id, password)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            auth.delete_user_sessions(target_id)
+            return self._json(200, {"ok": True})
+
+        # ---- 能力库 / 模式（团队共享） ----
+        if path == "/api/patterns":
+            store.init_db()
+            name = str(body.get("name") or "").strip()
+            summary = str(body.get("summary") or "").strip()
+            text = str(body.get("body") or "").strip()[:20000]
+            try:
+                p = store.save_pattern(name, text, summary=summary, source="user")
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"pattern": p})
+
+        if path == "/api/caps":
+            store.init_db()
+            kind = str(body.get("kind") or "").strip().lower()
+            name = str(body.get("name") or "").strip()
+            summary = str(body.get("summary") or "").strip()
+            spec = body.get("spec")
+            if isinstance(spec, str):
+                try:
+                    spec = json.loads(spec or "{}")
+                except Exception:
+                    return self._json(400, {"error": "spec 不是合法 JSON"})
+            if spec is None:
+                spec = {}
+            text = str(body.get("body") or "")[:20000]
+            try:
+                cap = capabilities.save_capability(
+                    kind, name, summary=summary, spec=spec, body=text, source="user"
+                )
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"capability": cap})
+
+        if path == "/api/caps/delete":
+            store.init_db()
+            try:
+                ok = capabilities.delete_capability(str(body.get("kind") or ""), str(body.get("name") or ""))
+            except Exception as e:
+                return self._json(400, {"error": str(e)})
+            if not ok:
+                return self._json(404, {"error": "not found"})
+            return self._json(200, {"deleted": True})
+
+        if path == "/api/import":
+            store.init_db()
+            data = body.get("data")
+            if data is None:
+                return self._json(400, {"error": "data empty"})
+            text = json.dumps(data, ensure_ascii=False) if not isinstance(data, str) else data
+            try:
+                report = capabilities.import_text(
+                    text, on_conflict=str(body.get("on_conflict") or "skip"), source="import"
+                )
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"report": report})
+
+        if path == "/api/evolve":
+            store.init_db()
+            try:
+                rec = evolve.propose(
+                    str(body.get("kind") or ""),
+                    str(body.get("request") or ""),
+                    name=str(body.get("name") or ""),
+                    user_id=uid,
+                )
+            except cfg.ConfigError as e:
+                return self._json(400, {"error": str(e)})
+            except Exception as e:
+                return self._json(500, {"error": f"{type(e).__name__}: {e}"})
+            return self._json(200, {"evolution": rec})
+
+        if path.startswith("/api/evolutions/") and path.count("/") == 4:
+            parts = path.strip("/").split("/")
+            evo_id, action = parts[2], parts[3]
+            if action not in ("approve", "reject", "rollback"):
+                return self._json(404, {"error": "not found"})
+            store.init_db()
+            if not evolve.get_evolution(evo_id):
+                return self._json(404, {"error": "not found"})
+            try:
+                if action == "approve":
+                    rec = evolve.approve(evo_id)
+                elif action == "reject":
+                    rec = evolve.reject(evo_id, str(body.get("reason") or ""))
+                else:
+                    rec = evolve.rollback(evo_id)
+            except cfg.ConfigError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"evolution": rec})
+
+        # ---- 工作目录（团队共享） ----
+        if path == "/api/workspace/mkdir":
+            try:
+                res = workspace.mkdir(str(body.get("path") or ""))
+            except workspace.WorkspaceError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"dir": res})
+        if path == "/api/workspace/delete":
+            try:
+                res = workspace.delete(str(body.get("path") or ""))
+            except workspace.WorkspaceError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"deleted": res})
+
+        # ---- 组件调用 ----
+        if path == "/api/call":
+            store.init_db()
+            name = str(body.get("name") or "").strip()
+            cargs = body.get("args") or {}
+            if not name or not isinstance(cargs, dict):
+                return self._json(400, {"error": "name 与 args 对象必填"})
+            cap = capabilities.get_capability("component", name)
+            if not cap:
+                return self._json(404, {"error": f"组件不存在: {name}"})
+            try:
+                result = invoke.invoke_component(cap, cargs, user_id=uid)
+            except invoke.InvokeError as e:
+                return self._json(400, {"error": str(e)})
+            except Exception as e:
+                return self._json(500, {"error": f"{type(e).__name__}: {e}"})
+            return self._json(200, {"result": result})
+
+        # ---- 任务 ----
+        if path == "/api/run":
+            requirement = (body.get("requirement") or "").strip()
+            dial = body.get("dial") or "standard"
+            dispatch = (body.get("dispatch") or "auto").strip().lower()
+            if dispatch not in ("auto", "single", "swarm"):
+                return self._json(400, {"error": "dispatch invalid"})
+            budget = body.get("budget_tokens")
+            if budget in ("", None):
+                budget = None
+            else:
+                try:
+                    budget = int(budget)
+                except (TypeError, ValueError):
+                    return self._json(400, {"error": "budget invalid"})
+                if budget <= 0:
+                    return self._json(400, {"error": "budget invalid"})
+            agents = body.get("agents")
+            if agents in ("", None):
+                agents = None
+            else:
+                try:
+                    agents = int(agents)
+                except (TypeError, ValueError):
+                    return self._json(400, {"error": "agents invalid"})
+                if agents <= 0:
+                    return self._json(400, {"error": "agents invalid"})
+            pattern = str(body.get("pattern") or "").strip()
+            if pattern:
+                store.init_db()
+                if not store.get_pattern(pattern):
+                    return self._json(400, {"error": "pattern invalid"})
+            if not requirement:
+                return self._json(400, {"error": "requirement empty"})
+            try:
+                needed = {s.provider for s in cfg.load_registry(user_id=uid).tiers.values()}
+            except cfg.ConfigError as e:
+                return self._json(400, {"error": str(e)})
+            counts = auth.key_counts(uid)
+            missing = sorted(p for p in needed if counts.get(p, 0) <= 0)
+            if missing:
+                return self._json(
+                    400,
+                    {
+                        "error": f"尚未配置 API Key（{', '.join(missing)}），请先到「配置」页添加",
+                        "need_key": True,
+                    },
+                )
+
+            def _background() -> None:
+                try:
+                    orchestrator.run(
+                        requirement, dial, budget_tokens=budget, dispatch=dispatch,
+                        pattern=pattern or None, agents=agents, user_id=uid,
+                    )
+                except Exception as e:
+                    print(f"[web] 任务失败: {type(e).__name__}: {e}")
+
+            threading.Thread(target=_background, daemon=True).start()
+            return self._json(202, {"accepted": True})
+
+        if path.startswith("/api/tasks/") and path.endswith("/resume"):
+            parts = path.strip("/").split("/")
+            if len(parts) != 4:
+                return self._json(404, {"error": "not found"})
+            task_id = parts[2]
+            answer = str(body.get("answer") or "").strip()[:2000]
+            if not answer:
+                return self._json(400, {"error": "answer empty"})
+            t = store.get_task(task_id)
+            if not t or int(t.get("user_id") or 0) != uid:
+                return self._json(404, {"error": "not found"})
+            if t["status"] != "waiting":
+                return self._json(409, {"error": "task not waiting"})
+
+            def _resume() -> None:
+                try:
+                    orchestrator.resume(task_id, answer, user_id=uid)
+                except Exception as e:
+                    print(f"[web] 恢复失败: {type(e).__name__}: {e}")
+
+            threading.Thread(target=_resume, daemon=True).start()
+            return self._json(202, {"accepted": True})
+
+        if path.startswith("/api/tasks/") and path.endswith("/continue"):
+            parts = path.strip("/").split("/")
+            if len(parts) != 4:
+                return self._json(404, {"error": "not found"})
+            task_id = parts[2]
+            text = str(body.get("text") or body.get("message") or body.get("answer") or "").strip()[:2000]
+            if not text:
+                return self._json(400, {"error": "text empty"})
+            t = store.get_task(task_id)
+            if not t or int(t.get("user_id") or 0) != uid:
+                return self._json(404, {"error": "not found"})
+            if t["status"] != "done":
+                return self._json(409, {"error": "task not done"})
+
+            def _continue() -> None:
+                try:
+                    orchestrator.continue_task(task_id, text, user_id=uid)
+                except Exception as e:
+                    print(f"[web] 继续失败: {type(e).__name__}: {e}")
+
+            threading.Thread(target=_continue, daemon=True).start()
+            return self._json(202, {"accepted": True})
+
+        return self._json(404, {"error": "not found"})
+
+
+class _Server(ThreadingHTTPServer):
+    """Windows 下用独占绑定，禁止第二个进程复用同一端口。"""
+
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
+    store.init_db()
+    httpd = _Server((host, port), Handler)
+    print(f"http://{host}:{port}", flush=True)
+    if host == "127.0.0.1":
+        try:
+            class _V6Server(_Server):
+                address_family = socket.AF_INET6
+
+            v6 = _V6Server(("::1", port), Handler)
+            threading.Thread(target=v6.serve_forever, daemon=True).start()
+            print(f"http://[::1]:{port}", flush=True)
+        except OSError as e:
+            print(f"[web] IPv6 回环绑定失败: {e}", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.shutdown()

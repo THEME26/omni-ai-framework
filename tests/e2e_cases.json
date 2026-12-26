@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "offline": [
+    {
+      "id": "O1_quick_direct_answer",
+      "report": "00001/00003",
+      "name": "quick 直接作答交付",
+      "requirement": "用三句话说明城市绿化对夏季降温的作用。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {
+            "action": "answer",
+            "text": "城市绿化通过遮荫减少地面吸热。植物蒸腾带走热量，降低体感温度。成片绿地可缓解城市热岛效应。",
+            "reason": "三句话可直接作答"
+          }
+        ]
+      },
+      "resumes": [],
+      "assertions": {
+        "status": "done",
+        "pauses": [],
+        "rounds": 1,
+        "min_chars": 20,
+        "max_chars": 200,
+        "final_state": "已生成",
+        "artifact_contains": ["绿化", "蒸腾"]
+      }
+    },
+    {
+      "id": "O2_plan_swarm_eval_revise",
+      "report": "00003",
+      "name": "计划对齐、自由文本回复、三子任务、评审低分、修订、复评交付",
+      "requirement": "写一段嵌入式入门建议，先给计划再执行。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {"action": "propose_plan", "plan": "1. 三路子任务调研 2. 独立评审 3. 按意见修订交付", "reason": "先对齐"},
+          {
+            "action": "spawn_swarm",
+            "tasks": [
+              {"name": "机制分析", "task": "分析机制"},
+              {"name": "数据支撑", "task": "找数据"},
+              {"name": "表达精炼", "task": "精简表达"}
+            ],
+            "reason": "并行调研"
+          },
+          {"action": "evaluate", "assets": ["{{asset:-1}}"], "reason": "先评估表达稿"},
+          {
+            "action": "spawn_swarm",
+            "tasks": [
+              {"name": "修订", "task": "按评审意见补数据修订", "assets": ["{{asset:-1}}"]}
+            ],
+            "reason": "按评审意见修订"
+          },
+          {"action": "evaluate", "assets": ["{{asset:-1}}"], "reason": "复评修订稿"},
+          {"action": "deliver", "asset_id": "{{asset:-1}}", "reason": "复评通过交付"}
+        ],
+        "judge_scores": [
+          {"score": 6.0, "reason": "缺少具体数据与实测支撑"},
+          {"score": 8.5, "reason": "数据完整可交付"}
+        ],
+        "subagent_reply": {
+          "by_task": {
+            "修订": "修订稿：补入蒸腾降温幅度与实测数据。",
+            "*": "{{task_name}}的成果"
+          }
+        }
+      },
+      "resumes": ["方向可以，补上具体数据"],
+      "assertions": {
+        "status": "done",
+        "pauses": ["plan"],
+        "rounds": 6,
+        "min_subagents": 4,
+        "max_subagents": 4,
+        "min_evals": 2,
+        "exact_score": 8.5,
+        "final_state": "已校验",
+        "artifact_equals": "修订稿：补入蒸腾降温幅度与实测数据。",
+        "memory_min": 1,
+        "memory_chosen_contains": "方向可以，补上具体数据",
+        "oct_prompt_contains": ["主记忆", "此前询问判例", "用户选：方向可以，补上具体数据"]
+      }
+    },
+    {
+      "id": "O3_memory_carry_over",
+      "report": "00001",
+      "name": "上一任务询问判例带入新任务提示",
+      "depends_on": ["O2_plan_swarm_eval_revise"],
+      "requirement": "再写一段嵌入式入门建议。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {
+            "action": "answer",
+            "text": "建议先跑通串口与点灯，再学设备树与 framebuffer。",
+            "reason": "直接作答"
+          }
+        ]
+      },
+      "resumes": [],
+      "assertions": {
+        "status": "done",
+        "pauses": [],
+        "rounds": 1,
+        "final_state": "已生成",
+        "artifact_equals": "建议先跑通串口与点灯，再学设备树与 framebuffer。",
+        "memory_min": 1,
+        "oct_prompt_contains": ["主记忆", "此前询问判例", "用户选：方向可以，补上具体数据"]
+      }
+    },
+    {
+      "id": "O4_forced_swarm",
+      "report": "00002",
+      "name": "swarm 强制三角色并行与评审择优交付",
+      "requirement": "请用 swarm 模式派发多个角色并行完成：用三句话说明城市绿化对夏季降温的作用。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "swarm",
+      "script": {
+        "oct": [
+          {
+            "action": "spawn_swarm",
+            "tasks": [
+              {"name": "机制分析", "task": "分析降温机制", "tier": "mid"},
+              {"name": "数据支撑", "task": "列出数据", "tier": "strong"},
+              {"name": "表达精炼", "task": "压缩成三句话", "tier": "weak"}
+            ],
+            "reason": "三路并行"
+          },
+          {"action": "evaluate", "assets": ["{{asset:-3}}", "{{asset:-2}}", "{{asset:-1}}"], "reason": "比较三路成果"},
+          {"action": "deliver", "asset_id": "{{asset:-1}}", "reason": "交付最高分"}
+        ],
+        "judge_scores": [8.0, 8.0, 9.0]
+      },
+      "resumes": [],
+      "assertions": {
+        "status": "done",
+        "pauses": [],
+        "rounds": 3,
+        "min_subagents": 3,
+        "max_subagents": 3,
+        "min_evals": 3,
+        "exact_score": 9.0,
+        "final_state": "已校验",
+        "artifact_equals": "表达精炼的成果"
+      }
+    },
+    {
+      "id": "O5_budget_pause_double",
+      "report": "00003/00018",
+      "name": "超出参考预算继续执行并由 oct 自主收尾",
+      "requirement": "用一句话说明参考预算。",
+      "dial": "quick",
+      "budget_tokens": 10,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {"action": "spawn_swarm", "tasks": [{"name": "甲", "task": "干活"}]},
+          {"action": "answer", "text": "预算内完成。", "reason": "作答交付"}
+        ]
+      },
+      "resumes": [],
+      "assertions": {
+        "status": "done",
+        "pauses": [],
+        "rounds": 2,
+        "min_subagents": 1,
+        "max_subagents": 1,
+        "budget_final": 10,
+        "final_state": "已生成",
+        "artifact_equals": "预算内完成。"
+      }
+    },
+    {
+      "id": "O6_long_output_compress",
+      "report": "00004",
+      "name": "超长子 agent 产出自动压缩摘要、原文可交付",
+      "requirement": "写一份不少于 5000 字的长文。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {"action": "spawn_swarm", "tasks": [{"name": "长文", "task": "写 5000 字长文"}]},
+          {"action": "deliver", "asset_id": "{{asset:-1}}", "reason": "原文交付"}
+        ],
+        "subagent_reply": {"repeat": "长文段落内容", "times": 800},
+        "compress_reply": "压缩摘要：保留核心要点与数据。"
+      },
+      "resumes": [],
+      "assertions": {
+        "status": "done",
+        "pauses": [],
+        "rounds": 2,
+        "min_subagents": 1,
+        "max_subagents": 1,
+        "min_compresses": 1,
+        "min_chars": 4800,
+        "max_chars": 4800,
+        "final_state": "已生成",
+        "meta_digest_contains": "压缩摘要：保留核心要点与数据。",
+        "oct_prompt_contains": ["自动压缩摘要", "压缩摘要：保留核心要点与数据。"]
+      }
+    },
+    {
+      "id": "O7_deliver_asset_over_text",
+      "report": "00004",
+      "name": "deliver 同时给 asset_id 与 text 时优先交付素材",
+      "requirement": "写一份完整正文。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {"action": "spawn_swarm", "tasks": [{"name": "正文", "task": "写完整正文"}]},
+          {"action": "evaluate", "assets": ["{{asset:-1}}"], "reason": "交付前自检"},
+          {"action": "deliver", "asset_id": "{{asset:-1}}", "text": "成品见交付素材，详见上文。", "reason": "交付正文"}
+        ],
+        "judge_scores": [{"score": 8.5, "reason": "结构完整"}]
+      },
+      "resumes": [],
+      "assertions": {
+        "status": "done",
+        "pauses": [],
+        "rounds": 3,
+        "exact_score": 8.5,
+        "final_state": "已校验",
+        "artifact_equals": "正文的成果"
+      }
+    },
+    {
+      "id": "O8_ask_user_reply",
+      "report": "00003",
+      "name": "ask_user 暂停与自由文本回复续跑",
+      "requirement": "回答用户问题。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {"action": "ask_user", "question": "要中文还是英文版本？", "reason": "需要确认"},
+          {"action": "answer", "text": "中文版本的回答", "reason": "按回复作答"}
+        ]
+      },
+      "resumes": ["用中文"],
+      "assertions": {
+        "status": "done",
+        "pauses": ["ask_user"],
+        "rounds": 2,
+        "final_state": "已生成",
+        "artifact_equals": "中文版本的回答",
+        "oct_prompt_contains": ["用中文"]
+      }
+    },
+    {
+      "id": "O9_multi_round_alignment",
+      "report": "00003",
+      "name": "多轮计划对齐后作答",
+      "requirement": "写一份方案。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {"action": "propose_plan", "plan": "初版计划：先调研再成文", "reason": "首轮对齐"},
+          {"action": "propose_plan", "plan": "修订计划：补入数据与步骤", "reason": "按意见修订计划"},
+          {"action": "answer", "text": "按修订计划完成的回答", "reason": "计划确认后作答"}
+        ]
+      },
+      "resumes": ["第一轮意见：补数据", "第二轮意见：可以执行"],
+      "assertions": {
+        "status": "done",
+        "pauses": ["plan", "plan"],
+        "rounds": 3,
+        "final_state": "已生成",
+        "artifact_equals": "按修订计划完成的回答",
+        "oct_prompt_contains": ["第一轮意见：补数据", "第二轮意见：可以执行", "修订计划：补入数据与步骤"]
+      }
+    },
+    {
+      "id": "O10_empty_subagent_output",
+      "report": "00003",
+      "name": "子 agent 输出为空不入库并回告 oct",
+      "requirement": "写回答。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "script": {
+        "oct": [
+          {"action": "spawn_swarm", "tasks": [{"name": "空稿", "task": "写回答"}]},
+          {"action": "answer", "text": "改用直接回答", "reason": "子任务为空"}
+        ],
+        "subagent_reply": ""
+      },
+      "resumes": [],
+      "assertions": {
+        "status": "done",
+        "pauses": [],
+        "rounds": 2,
+        "max_subagents": 0,
+        "final_state": "已生成",
+        "artifact_equals": "改用直接回答",
+        "oct_prompt_contains": ["输出为空"]
+      }
+    }
+  ],
+  "live": [
+    {
+      "id": "L1_quick_direct",
+      "report": "00001/00003",
+      "name": "quick 简单需求端到端",
+      "requirement": "用三句话说明城市绿化对夏季降温的作用。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "auto",
+      "max_resumes": 4,
+      "assertions": {
+        "status": "done",
+        "max_rounds": 10,
+        "min_chars": 20,
+        "pause_kinds_allowed": ["plan", "ask_user", "budget"]
+      }
+    },
+    {
+      "id": "L2_forced_swarm",
+      "report": "00002",
+      "name": "swarm 强制多角色并行端到端",
+      "requirement": "请用 swarm 模式派发多个角色并行完成：用三句话说明城市绿化对夏季降温的作用。",
+      "dial": "quick",
+      "budget_tokens": 40000,
+      "dispatch": "swarm",
+      "max_resumes": 4,
+      "assertions": {
+        "status": "done",
+        "min_subagents": 2,
+        "max_subagents": 8,
+        "min_evals": 1,
+        "max_rounds": 14,
+        "min_chars": 20,
+        "pause_kinds_allowed": ["plan", "ask_user", "budget"]
+      }
+    },
+    {
+      "id": "L3_standard_fb0",
+      "report": "00003",
+      "name": "standard 档流程型需求端到端",
+      "requirement": "写一份约 600 字的说明文：i.MX6ULL 通过 /dev/fb0 显示 RGB565 图片的步骤，分步骤写关键命令与注意点。",
+      "dial": "standard",
+      "budget_tokens": 60000,
+      "dispatch": "auto",
+      "max_resumes": 5,
+      "assertions": {
+        "status": "done",
+        "max_rounds": 16,
+        "min_chars": 300,
+        "pause_kinds_allowed": ["plan", "ask_user", "budget"]
+      }
+    },
+    {
+      "id": "L4_long_compress",
+      "report": "00004",
+      "name": "超长产出自动压缩端到端",
+      "requirement": "写一篇不少于 5000 字的技术文档：i.MX6ULL framebuffer 显示 JPEG 的完整方案，含设计、代码骨架、测试步骤与风险。",
+      "dial": "quick",
+      "budget_tokens": 90000,
+      "dispatch": "swarm",
+      "max_resumes": 6,
+      "opt_in": true,
+      "assertions": {
+        "status": "done",
+        "max_rounds": 16,
+        "min_chars": 1000,
+        "min_compresses": 1,
+        "pause_kinds_allowed": ["plan", "ask_user", "budget"]
+      }
+    }
+  ]
+}

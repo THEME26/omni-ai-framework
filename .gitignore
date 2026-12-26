@@ -1,0 +1,6 @@
+data/
+.workbuddy/
+apikey.txt
+__pycache__/
+*.pyc
+.env
