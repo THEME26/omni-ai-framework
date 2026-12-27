@@ -319,7 +319,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/caps":
             query = path_query(self.path)
             kind = (query.get("kind") or [""])[0].strip().lower() or None
-            return self._json(200, {"capabilities": capabilities.list_capabilities(kind=kind)})
+            caps = capabilities.list_capabilities(kind=kind)
+            for c in caps:
+                if c.get("kind") == "component":
+                    try:
+                        c["ports"] = canvas.capability_ports(c)
+                        c["inputs"] = invoke.describe_inputs(c)
+                    except Exception:
+                        pass
+            return self._json(200, {"capabilities": caps})
         if path == "/api/export":
             query = path_query(self.path)
             kinds_raw = (query.get("kinds") or [""])[0]

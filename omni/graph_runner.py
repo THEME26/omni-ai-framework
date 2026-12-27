@@ -977,7 +977,8 @@ def _execute_run(
                                     record(nid, "error", error=f"{type(e).__name__}: {e}")
                                 except Exception:
                                     print(f"[canvas] 记录节点失败: {nid}: {e}")
-            refresh()
+            # 仅更新进度计数，运行状态在全部层执行完之前必须保持 running
+            refresh(status="running")
         refresh(finished=True)
     except Exception as e:  # 执行器自身异常：整次运行标记失败
         try:

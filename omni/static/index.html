@@ -16,6 +16,8 @@
   --bad:#b03a3a; --bad-bg:#f8e4e4;
   --info:#2d5b88; --info-bg:#e5eef8;
   --pat:#584797; --pat-bg:#ebe7f7;
+  --t-text:#8b8a80; --t-image:#3f7fa6; --t-video:#7b5bb3; --t-audio:#c58a2e; --t-any:#8a8f98;
+  --cv-grid:rgba(60,56,44,.16);
   --shadow:0 1px 2px rgba(30,28,20,.04),0 8px 24px rgba(30,28,20,.04);
   --rail-w:276px;
 }
@@ -30,6 +32,8 @@
     --bad:#e58b8b; --bad-bg:#351d1d;
     --info:#8ab6e2; --info-bg:#1a2836;
     --pat:#bba9f2; --pat-bg:#27213c;
+    --t-text:#a5a298; --t-image:#6fa6cc; --t-video:#a98fd8; --t-audio:#d8a554; --t-any:#7d8087;
+    --cv-grid:rgba(255,255,255,.10);
     --shadow:0 1px 2px rgba(0,0,0,.35);
   }
 }
@@ -418,6 +422,211 @@ dialog::backdrop{background:rgba(15,14,10,.42)}
 .rail-user .un b{font-size:12.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rail-user .un small{font-size:10.5px;color:var(--faint)}
 
+/* ---------- canvas studio ---------- */
+body.cv-focus{grid-template-columns:minmax(0,1fr)}
+body.cv-focus .rail{display:none}
+.cv-back{padding:4px 9px;font-size:12px;border-radius:7px;color:var(--sub)}
+.cv-top{border-bottom:1px solid var(--line);background:var(--panel);padding:8px 16px;flex-shrink:0;z-index:5}
+.cv-top-in{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:1700px;margin:0 auto}
+.cv-brand{display:flex;align-items:center;gap:7px;color:var(--sub);font-size:12px;font-weight:650;letter-spacing:.04em;flex-shrink:0}
+.cv-brand .mark{width:20px;height:20px;border-radius:6px;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-size:11px;font-weight:800}
+.cv-title{font-size:14px;font-weight:680;border:1px solid transparent;background:transparent;border-radius:8px;padding:4px 7px;width:min(230px,30vw);min-width:110px;outline:none}
+.cv-title:hover{border-color:var(--line)}
+.cv-title:focus{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 3px var(--accent-soft)}
+.cv-title:disabled{opacity:.7}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:11px;color:var(--sub);white-space:nowrap;line-height:1.7}
+.pill b{font-weight:650;color:var(--fg)}
+button.pill:hover{border-color:var(--line2);color:var(--fg)}
+.pill.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-line)}
+.pill.bad{color:var(--bad);background:var(--bad-bg);border-color:transparent}
+.cv-top .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block;flex-shrink:0}
+.cv-top .dot.warn{background:var(--warn)}
+.cv-top .dot.bad{background:var(--bad)}
+.cv-top .btn .faint{font-weight:500}
+.cv-top .cv-hist-wrap{display:flex;align-items:center;gap:6px}
+.cv-app{flex:1;min-height:0;display:grid;grid-template-columns:238px minmax(0,1fr) 320px}
+.cv-side,.cv-insp{background:var(--panel);display:flex;flex-direction:column;min-height:0;min-width:0}
+.cv-side{border-right:1px solid var(--line)}
+.cv-insp{border-left:1px solid var(--line)}
+.cv-side-tabs,.cv-insp-tabs{margin:10px 10px 0;flex-shrink:0}
+.cv-side-tabs button,.cv-insp-tabs button{flex:1;padding:4px 5px}
+.cv-side-body{flex:1;overflow-y:auto;padding:8px 10px 12px;min-height:0}
+.cv-side-foot{border-top:1px solid var(--line);padding:8px 10px;flex-shrink:0;display:flex;flex-direction:column;gap:6px}
+.cv-side-foot .btn{width:100%}
+.cv-sec{font-size:10.5px;font-weight:700;color:var(--faint);letter-spacing:.08em;margin:10px 2px 6px}
+.cv-sec:first-child{margin-top:2px}
+.cv-card{display:block;width:100%;text-align:left;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);margin-bottom:6px;cursor:pointer;transition:border-color .12s,background .12s}
+.cv-card:hover{border-color:var(--accent);background:var(--accent-soft)}
+.cv-card.on{border-color:var(--accent);background:var(--accent-soft)}
+.cv-card .ct{font-size:12px;font-weight:650;display:flex;align-items:center;gap:5px;min-width:0}
+.cv-card .ct .cname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-card .cd{font-size:11px;color:var(--sub);margin-top:2px;line-height:1.45;word-break:break-word}
+.cv-card .cm{font-size:10px;color:var(--faint);margin-top:3px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:5px}
+.cv-tag{font-size:9.5px;padding:1px 5px;border-radius:4px;background:var(--soft);color:var(--sub);border:1px solid var(--line);font-weight:600;white-space:nowrap;flex-shrink:0}
+.cv-tag.me{color:var(--info);background:var(--info-bg);border-color:transparent}
+.cv-tag.team{color:var(--pat);background:var(--pat-bg);border-color:transparent}
+.cv-empty{padding:16px 10px;text-align:center;color:var(--faint);font-size:12px;line-height:1.7}
+.cv-stage{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;background:var(--bg)}
+.cv-canvas-wrap{flex:1;min-height:0;overflow:auto;position:relative;background-image:radial-gradient(circle,var(--cv-grid) 1px,transparent 1.2px);background-size:22px 22px;background-position:9px 9px}
+.cv-canvas-wrap.hidden{display:none}
+.cv-world{position:relative;min-width:100%;min-height:100%;user-select:none}
+.cv-wires{position:absolute;left:0;top:0;overflow:visible;z-index:1;pointer-events:none}
+.cv-wire{fill:none;stroke-width:2;opacity:.85}
+.cv-wire.t-text{stroke:var(--t-text)} .cv-wire.t-image{stroke:var(--t-image)} .cv-wire.t-video{stroke:var(--t-video)} .cv-wire.t-audio{stroke:var(--t-audio)} .cv-wire.t-any{stroke:var(--t-any)}
+.cv-wire.sel{stroke:var(--accent);stroke-width:3;opacity:1}
+.cv-wire-hit{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:pointer}
+.cv-wire-label{font-size:9.5px;fill:var(--sub);font-family:ui-monospace,Consolas,monospace;text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:3px;pointer-events:none}
+.cv-group{position:absolute;border:1.4px dashed var(--line2);border-radius:13px;z-index:0;background:color-mix(in srgb,var(--panel2) 42%,transparent);cursor:pointer;transition:border-color .15s,background .15s}
+.cv-group:hover{border-color:var(--line2)}
+.cv-group.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
+.cv-group.dirty{border-color:color-mix(in srgb,var(--warn) 60%,var(--line2))}
+.cv-ghead{position:absolute;left:10px;top:5px;right:10px;display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--sub);pointer-events:none}
+.cv-gname{font-weight:700;color:var(--fg);white-space:nowrap}
+.cv-gparams{font-family:ui-monospace,Consolas,monospace;font-size:9.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-node{position:absolute;z-index:2;width:196px;background:var(--panel);border:1px solid var(--line2);border-radius:11px;padding:7px 9px 8px;box-shadow:var(--shadow);cursor:pointer;transition:border-color .12s,box-shadow .12s}
+.cv-node:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line2))}
+.cv-node.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),var(--shadow)}
+.cv-node-top{display:flex;align-items:center;gap:6px}
+.cv-node-title{font-size:11.5px;font-weight:680;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;line-height:1.55}
+.cv-node-dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex-shrink:0}
+.cv-node-sub{font-family:ui-monospace,Consolas,monospace;font-size:9px;line-height:1.55;color:var(--faint);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-node.st-dirty{border-color:color-mix(in srgb,var(--warn) 55%,var(--line2));background:color-mix(in srgb,var(--warn-bg) 42%,var(--panel))}
+.cv-node.st-dirty .cv-node-dot{background:var(--warn)}
+.cv-node.st-done .cv-node-dot,.cv-node.st-cached .cv-node-dot{background:var(--ok)}
+.cv-node.st-running{border-color:var(--info)} .cv-node.st-running .cv-node-dot{background:var(--info);animation:pulse 1s infinite}
+.cv-node.st-error{border-color:var(--bad)} .cv-node.st-error .cv-node-dot{background:var(--bad)}
+.cv-node.st-blocked{border-style:dashed} .cv-node.st-blocked .cv-node-dot{background:var(--faint)}
+.cv-node.st-idle .cv-node-dot{background:var(--faint)}
+.cv-ports{display:flex;justify-content:space-between;align-items:flex-start;gap:4px;margin-top:5px}
+.cv-ports-col{display:flex;flex-direction:column;gap:0;min-width:0}
+.cv-ports-col.out{align-items:flex-end}
+.cv-port{display:flex;align-items:center;gap:4px;font-size:9.5px;height:16px;line-height:16px;color:var(--sub);white-space:nowrap;min-width:0}
+.cv-port.req .cv-port-name{font-weight:650;color:var(--fg)}
+.cv-port-dot{width:8px;height:8px;border-radius:50%;border:2px solid var(--t-any);background:var(--panel);flex-shrink:0;display:inline-block}
+.cv-port-dot.t-text{border-color:var(--t-text)} .cv-port-dot.t-image{border-color:var(--t-image)} .cv-port-dot.t-video{border-color:var(--t-video)} .cv-port-dot.t-audio{border-color:var(--t-audio)} .cv-port-dot.t-any{border-color:var(--t-any)}
+.cv-port-dot.filled.t-text{background:var(--t-text)} .cv-port-dot.filled.t-image{background:var(--t-image)} .cv-port-dot.filled.t-video{background:var(--t-video)} .cv-port-dot.filled.t-audio{background:var(--t-audio)} .cv-port-dot.filled.t-any{background:var(--t-any)}
+.cv-port-name{overflow:hidden;text-overflow:ellipsis;max-width:74px}
+.cv-thumb{margin-top:6px;height:52px;border-radius:6px;overflow:hidden;background:var(--soft);border:1px solid var(--line);display:grid;place-items:center;position:relative}
+.cv-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.cv-thumb span{font-size:9.5px;color:var(--sub);font-family:ui-monospace,Consolas,monospace}
+.cv-node-err{margin-top:5px;font-size:9.5px;line-height:13px;height:26px;color:var(--bad);overflow:hidden;word-break:break-word}
+.cv-legend{position:absolute;left:12px;bottom:44px;z-index:8;display:flex;gap:10px;align-items:center;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line);font-size:10.5px;color:var(--sub);backdrop-filter:blur(6px);pointer-events:none}
+.cv-legend span{display:inline-flex;align-items:center;gap:4px}
+.cv-legend i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.cv-tip{position:absolute;right:12px;bottom:44px;z-index:8;font-size:10.5px;color:var(--faint);background:color-mix(in srgb,var(--panel) 88%,transparent);padding:3px 9px;border-radius:999px;border:1px solid var(--line);pointer-events:none}
+.cv-welcome{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;pointer-events:none;z-index:6}
+.cv-welcome-in{pointer-events:auto;max-width:470px;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:20px 22px}
+.cv-welcome h2{margin:0 0 6px;font-size:16px;font-weight:700}
+.cv-welcome p{margin:0 0 12px;font-size:12.5px;color:var(--sub);line-height:1.7}
+.cv-welcome .row{display:flex;gap:7px;flex-wrap:wrap}
+.cv-runbar{flex:0 0 34px;display:flex;align-items:center;gap:9px;padding:0 12px;border-top:1px solid var(--line);background:var(--panel);font-size:11.5px;color:var(--sub);white-space:nowrap;overflow:hidden}
+.cv-runbar .rb-dot{width:6px;height:6px;border-radius:50%;background:var(--warn);flex-shrink:0}
+.cv-runbar.ok .rb-dot{background:var(--ok)} .cv-runbar.busy .rb-dot{background:var(--info);animation:pulse 1s infinite} .cv-runbar.err .rb-dot{background:var(--bad)}
+.cv-runbar .sep{width:1px;height:12px;background:var(--line);flex-shrink:0}
+.cv-runbar .spacer{flex:1}
+.cv-runbar b{color:var(--fg);font-weight:600}
+.cv-runbar .rb-btn{color:var(--accent);font-weight:600;flex-shrink:0}
+.cv-runbar .rb-btn:hover{text-decoration:underline}
+.cv-insp-body{flex:1;overflow-y:auto;padding:12px 13px 16px;min-height:0}
+.cv-insp-foot{padding:8px 13px;border-top:1px solid var(--line);font-size:10.5px;color:var(--faint);line-height:1.5;flex-shrink:0}
+.cv-kicker{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--faint)}
+.cv-h{display:flex;align-items:center;gap:7px;margin:3px 0 2px}
+.cv-h h3{margin:0;font-size:14.5px;font-weight:700;line-height:1.35;word-break:break-word;flex:1;min-width:0}
+.cv-cap{font-family:ui-monospace,Consolas,monospace;font-size:10.5px;color:var(--sub);word-break:break-all}
+.cv-insp-sec{font-size:10.5px;font-weight:700;color:var(--faint);letter-spacing:.06em;margin:15px 0 6px;display:flex;align-items:center;gap:6px}
+.cv-insp-sec:first-child{margin-top:0}
+.cv-field{margin-bottom:9px}
+.cv-field label{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--sub);margin-bottom:3px;font-weight:600;flex-wrap:wrap}
+.cv-field label .req{color:var(--warn);font-weight:700}
+.cv-field input,.cv-field select,.cv-field textarea{width:100%;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:6px 8px;font-size:12px;outline:none;font-weight:400}
+.cv-field textarea{resize:vertical;min-height:56px;line-height:1.5}
+.cv-field input:focus,.cv-field select:focus,.cv-field textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.cv-field .hint{font-size:10.5px;color:var(--faint);margin-top:2px;line-height:1.45;word-break:break-word}
+.cv-field .hint .ref{color:var(--pat);font-family:ui-monospace,Consolas,monospace;font-size:10.5px}
+.cv-field .hint .warn-t{color:var(--warn)}
+.cv-insp-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.cv-edge-port{margin-bottom:8px;padding:6px 7px;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+.cv-edge-port .ep-head{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:650;margin-bottom:4px;flex-wrap:wrap}
+.cv-edge-port .ep-head .ptype{font-family:ui-monospace,Consolas,monospace;font-size:9.5px;color:var(--faint);font-weight:400}
+.cv-edge-row{display:flex;align-items:center;gap:4px;padding:3px 5px;border:1px solid var(--line);border-radius:7px;background:var(--panel);font-size:11px;margin-top:3px;line-height:1.4}
+.cv-edge-row .en{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-edge-row .slot{font-family:ui-monospace,Consolas,monospace;font-size:10px;color:var(--faint);flex-shrink:0}
+.cv-edge-add{display:flex;gap:4px;margin-top:4px;align-items:center}
+.cv-edge-add select{flex:1;min-width:0;padding:4px 6px;font-size:11px;border-radius:7px}
+.cv-mini{width:22px;height:22px;border-radius:6px;display:inline-grid;place-items:center;color:var(--sub);font-size:11px;flex-shrink:0;border:1px solid var(--line);background:var(--panel);line-height:1}
+.cv-mini:hover{border-color:var(--line2);color:var(--fg)}
+.cv-mini.danger:hover{color:var(--bad);border-color:var(--bad);background:var(--bad-bg)}
+.cv-mini:disabled{opacity:.35;cursor:default}
+.cv-find{display:flex;gap:7px;padding:7px 8px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);margin-top:6px;font-size:11.5px;line-height:1.45;text-align:left;width:100%}
+button.cv-find{cursor:pointer}
+button.cv-find:hover{border-color:var(--accent)}
+.cv-find .ft{flex:0 0 auto;font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;height:fit-content;margin-top:1px}
+.cv-find.error .ft{background:var(--bad-bg);color:var(--bad)} .cv-find.warn .ft{background:var(--warn-bg);color:var(--warn)} .cv-find.info .ft{background:var(--info-bg);color:var(--info)}
+.cv-find .frule{font-family:ui-monospace,Consolas,monospace;font-size:10px;color:var(--faint);margin-top:2px;word-break:break-all}
+.cv-find.ok{border-color:transparent;background:var(--ok-bg);color:var(--ok)} .cv-find.ok .ft{background:transparent;color:var(--ok)}
+.cv-ver{display:flex;align-items:flex-start;gap:7px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);margin-bottom:5px;font-size:11.5px}
+.cv-ver.cur{border-color:var(--accent);background:var(--accent-soft)}
+.cv-ver.viewing{border-color:var(--warn-line);background:var(--warn-bg)}
+.cv-ver .vv{font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:11.5px;flex-shrink:0;min-width:26px}
+.cv-ver .vm{flex:1;min-width:0;line-height:1.4}
+.cv-ver .vn{color:var(--sub);font-size:11px;word-break:break-word;margin-top:1px}
+.cv-ver .vt{color:var(--faint);font-size:10px;font-variant-numeric:tabular-nums;margin-top:2px}
+.cv-ver .va{display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;max-width:96px}
+.cv-pv{border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel2)}
+.cv-pv-vis{background:var(--soft);display:grid;place-items:center;min-height:64px;max-height:220px;overflow:hidden}
+.cv-pv-vis img,.cv-pv-vis video{display:block;width:100%;max-height:220px;object-fit:contain;background:#000}
+.cv-pv-vis audio{width:100%;padding:8px}
+.cv-pv-vis .txt{padding:8px 10px;font-size:11px;color:var(--sub);max-height:120px;overflow:hidden;white-space:pre-wrap;word-break:break-word;width:100%}
+.cv-pv-meta{padding:5px 8px;font-size:10.5px;color:var(--sub);display:flex;gap:6px;align-items:center;flex-wrap:wrap;line-height:1.4}
+.cv-pv-meta .spacer{flex:1}
+.cv-desc{font-size:12px;color:var(--sub);line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.cv-timeline{flex:1;min-height:0;overflow:auto;padding:18px 22px 26px}
+.cv-timeline.hidden{display:none}
+.tl-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.tl-title{font-size:14px;font-weight:700}
+.tl-sub{font-size:11.5px;color:var(--sub);margin-top:3px;line-height:1.6;max-width:760px}
+.tl-node-tabs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+.tl-node-tabs button{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:2px 10px;font-size:11.5px;color:var(--sub)}
+.tl-node-tabs button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+.tl-lane-row{display:flex;gap:10px;align-items:stretch;margin-top:10px}
+.tl-lane-label{width:84px;flex:0 0 84px;font-size:11px;font-weight:700;color:var(--sub);line-height:1.35;padding-top:8px;word-break:break-word}
+.tl-lane-label span{font-weight:500;font-size:10px;color:var(--faint);display:block;margin-top:2px}
+.tl-lane{flex:1;min-width:0;display:flex;gap:6px;padding:8px;border:1px solid var(--line);border-radius:11px;background:var(--panel);min-height:86px;align-items:stretch;overflow-x:auto}
+.tl-clip{display:flex;flex-direction:column;justify-content:space-between;border-radius:8px;padding:6px 7px;position:relative;overflow:hidden;border:1px solid var(--line2);min-width:134px;max-width:180px;flex:0 0 auto;background:var(--panel2);cursor:grab}
+.tl-clip:hover{border-color:var(--accent)}
+.tl-clip.drag-over{outline:2px dashed var(--accent);outline-offset:-3px}
+.tl-clip .cname{font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-clip .csub{font-size:10px;color:var(--sub);font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-clip .cvis{height:38px;border-radius:5px;overflow:hidden;margin:4px 0;background:var(--soft);display:grid;place-items:center;font-size:9.5px;color:var(--faint);border:1px solid var(--line)}
+.tl-clip .cvis img{width:100%;height:100%;object-fit:cover;display:block}
+.tl-clip .cmoves{display:flex;gap:4px;justify-content:flex-end;align-items:center}
+.tl-clip .cmoves .cidx{font-family:ui-monospace,Consolas,monospace;font-size:10px;color:var(--faint);margin-right:auto}
+.tl-clip .cmoves button{width:22px;height:22px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:11px;display:grid;place-items:center;line-height:1}
+.tl-clip .cmoves button:hover{border-color:var(--accent);color:var(--accent)}
+.tl-clip .cmoves button:disabled{opacity:.3;cursor:default}
+.tl-empty{flex:1;display:grid;place-items:center;min-height:70px;color:var(--faint);font-size:11.5px;border:1px dashed var(--line2);border-radius:9px}
+.tl-foot{margin-top:16px;font-size:11.5px;color:var(--sub);line-height:1.7}
+.tl-foot code{font-family:ui-monospace,Consolas,monospace;background:var(--panel2);border:1px solid var(--line);padding:1px 6px;border-radius:5px;color:var(--fg)}
+.cv-tools{position:absolute;right:12px;top:10px;z-index:8;display:flex;gap:6px}
+.cv-toast{position:fixed;left:50%;bottom:52px;transform:translate(-50%,12px);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:12px;box-shadow:0 10px 28px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:99;max-width:min(560px,86vw);text-align:center;line-height:1.5}
+.cv-toast.show{opacity:1;transform:translate(-50%,0)}
+.cv-toast.err{background:var(--bad);color:#fff}
+.cv-promote{display:flex;align-items:flex-start;gap:7px;font-size:11.5px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);line-height:1.45;cursor:pointer}
+.cv-promote input{width:auto;margin-top:2px;flex-shrink:0}
+.cv-promote .pn{font-family:ui-monospace,Consolas,monospace;font-size:11px}
+.cv-promote .pv{color:var(--sub);font-size:11px;word-break:break-word}
+@media (max-width:1280px){ .cv-app{grid-template-columns:212px minmax(0,1fr) 292px} }
+@media (max-width:1000px){
+  .cv-app{grid-template-columns:minmax(0,1fr) 274px}
+  .cv-side{display:none}
+}
+@media (max-width:760px){
+  .cv-app{grid-template-columns:minmax(0,1fr)}
+  .cv-insp{display:none}
+  .cv-top{padding:8px 12px}
+  .cv-legend,.cv-tip{display:none}
+}
+
 @media (max-width:1100px){
   .two-col{grid-template-columns:1fr}
   .mem-grid{grid-template-columns:1fr}
@@ -463,6 +672,10 @@ dialog::backdrop{background:rgba(15,14,10,.42)}
   </div>
   <div class="rail-list" id="taskList"></div>
   <div class="rail-bottom">
+    <button type="button" class="assets-entry" id="canvasNavBtn" data-act="go-canvas">
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l3.2 8.8M16 7l-3.2 8.8"/></svg>
+      <span>画布</span>
+    </button>
     <button type="button" class="assets-entry" id="assetNavBtn" data-act="go-assets">
       <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
       <span>资产中心</span>
@@ -644,6 +857,80 @@ dialog::backdrop{background:rgba(15,14,10,.42)}
       </div>
     </div>
   </section>
+
+  <!-- 画布 -->
+  <section id="viewCanvas" class="view col-view hidden">
+    <header class="cv-top">
+      <div class="cv-top-in">
+        <button type="button" class="btn sm cv-back" data-act="go-new" title="返回任务列表">← 任务</button>
+        <span class="cv-brand"><span class="mark">◈</span>画布</span>
+        <input id="cvTitle" class="cv-title" maxlength="120" placeholder="未打开画布" aria-label="画布标题">
+        <button type="button" class="pill" id="cvContract" disabled title="工作流契约（点击更换）">契约：未指定</button>
+        <span class="pill mono hidden" id="cvVer"></span>
+        <span class="cv-hist-wrap hidden" id="cvHist"></span>
+        <span style="flex:1"></span>
+        <div class="seg" id="cvModeSeg">
+          <button type="button" data-cvmode="canvas" class="on">画布</button>
+          <button type="button" data-cvmode="timeline">时间线</button>
+        </div>
+        <button type="button" class="btn sm" id="cvValBtn" title="查看校验结果"><span id="cvValDot" class="dot"></span><span>校验</span><span class="faint" id="cvValTxt"></span></button>
+        <button type="button" class="btn sm" id="cvTplBtn" title="把当前画布保存为个人模板">存为模板</button>
+        <button type="button" class="btn primary sm" id="cvRunBtn" title="运行待重跑节点">▶ 运行</button>
+      </div>
+    </header>
+    <div class="cv-app">
+      <aside class="cv-side">
+        <div class="seg cv-side-tabs" id="cvSideTabs">
+          <button type="button" data-cvside="tpl" class="on">模板库</button>
+          <button type="button" data-cvside="list">我的画布</button>
+        </div>
+        <div class="cv-side-body" id="cvTplPane"></div>
+        <div class="cv-side-body hidden" id="cvListPane"></div>
+        <div class="cv-side-foot" id="cvSideFoot"></div>
+      </aside>
+      <section class="cv-stage" id="cvStage">
+        <div class="cv-canvas-wrap" id="cvCanvasWrap">
+          <div class="cv-world" id="cvWorld">
+            <svg class="cv-wires" id="cvWires" xmlns="http://www.w3.org/2000/svg"></svg>
+          </div>
+          <div class="cv-welcome hidden" id="cvWelcome">
+            <div class="cv-welcome-in">
+              <h2>画布 · 把工作流画出来</h2>
+              <p>节点是能力调用，连线是数据依赖。先从左边模板库挑一个起点，或者新建一张空画布；改参数只会标脏，点「运行」才会真正调用。</p>
+              <div class="row">
+                <button type="button" class="btn sm primary" data-cvact="side-tpl">看看模板库</button>
+                <button type="button" class="btn sm" data-cvact="new-empty">新建空画布</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cv-timeline hidden" id="cvTimeline"></div>
+        <div class="cv-tools hidden" id="cvTools">
+          <button type="button" class="btn sm" data-cvact="add-node">＋ 节点</button>
+          <button type="button" class="btn sm" data-cvact="fit-layout" title="清除手动位置，恢复自动分层布局">自动布局</button>
+        </div>
+        <div class="cv-legend" id="cvLegend">
+          <span><i style="background:var(--ok)"></i>完成</span>
+          <span><i style="background:var(--warn)"></i>待重跑</span>
+          <span><i style="background:var(--info)"></i>运行中</span>
+          <span><i style="background:var(--bad)"></i>失败</span>
+          <span><i style="background:var(--faint)"></i>未运行 / 阻塞</span>
+          <span style="color:var(--faint)">连线=数据依赖</span>
+        </div>
+        <div class="cv-tip" id="cvTip">拖节点可移动 · 点连线可选中删除 · 编辑只标脏</div>
+        <div class="cv-runbar" id="cvRunBar"></div>
+      </section>
+      <aside class="cv-insp">
+        <div class="seg cv-insp-tabs" id="cvInspTabs">
+          <button type="button" data-cvinsp="node" class="on">节点</button>
+          <button type="button" data-cvinsp="check">校验</button>
+          <button type="button" data-cvinsp="versions">版本</button>
+        </div>
+        <div class="cv-insp-body" id="cvInspBody"></div>
+        <div class="cv-insp-foot">修改即时落库为新版本；运行使用当前账号自己的 API Key，费用记入该账号。</div>
+      </aside>
+    </div>
+  </section>
 </div>
 
 <!-- 素材查看弹窗 -->
@@ -740,8 +1027,117 @@ dialog::backdrop{background:rgba(15,14,10,.42)}
   </div>
 </dialog>
 
+<!-- 从模板新建画布 -->
+<dialog id="cvTplDlg">
+  <div class="dv">
+    <div class="dv-head">
+      <div><div class="dv-title" id="cvTplDlgTitle">从模板新建画布</div><div class="dv-meta" id="cvTplDlgMeta"></div></div>
+      <button type="button" class="btn sm" data-close="cvTplDlg">关闭</button>
+    </div>
+    <form class="form-pane" id="cvTplForm" autocomplete="off">
+      <label>画布标题<input id="cvTplTitleInput" maxlength="120"></label>
+      <div id="cvTplFields" class="stack" style="gap:10px"></div>
+      <label>工作流契约（可选）<select id="cvTplContract"></select></label>
+      <p class="cfg-hint" id="cvTplHint"></p>
+      <div class="err" id="cvTplErr"></div>
+      <div class="form-foot">
+        <span class="ver-info" id="cvTplVerInfo"></span>
+        <button type="button" class="btn sm" data-close="cvTplDlg">取消</button>
+        <button type="submit" class="btn primary sm" id="cvTplSubmit">创建画布</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- 画布存为模板 -->
+<dialog id="cvSaveTplDlg">
+  <div class="dv">
+    <div class="dv-head">
+      <div><div class="dv-title">从当前画布存为模板</div><div class="dv-meta" id="cvSaveTplMeta"></div></div>
+      <button type="button" class="btn sm" data-close="cvSaveTplDlg">关闭</button>
+    </div>
+    <form class="form-pane" id="cvSaveTplForm" autocomplete="off">
+      <div class="f2">
+        <label>模板名称<input id="cvSaveTplName" maxlength="80"></label>
+        <label>类型<select id="cvSaveTplKind"><option value="full">整片模板</option><option value="fragment">镜头子图</option></select></label>
+      </div>
+      <label>说明<input id="cvSaveTplDesc" maxlength="200"></label>
+      <div>
+        <div class="cv-insp-sec" style="margin-top:2px">提升为模板参数（可选）</div>
+        <p class="cfg-hint" id="cvSaveTplHint"></p>
+        <div id="cvSaveTplPromote" class="stack" style="gap:4px;margin-top:6px"></div>
+      </div>
+      <div class="err" id="cvSaveTplErr"></div>
+      <div class="form-foot">
+        <span class="ver-info">素材参数会自动剥离为占位符 · 保存为个人模板</span>
+        <button type="button" class="btn sm" data-close="cvSaveTplDlg">取消</button>
+        <button type="submit" class="btn primary sm" id="cvSaveTplSubmit">保存模板</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- 添加节点 -->
+<dialog id="cvNodeDlg" class="solo-dlg">
+  <div class="dv">
+    <div class="dv-head">
+      <div><div class="dv-title">添加节点</div><div class="dv-meta">新节点会按自动布局放到左侧，可再拖动位置</div></div>
+      <button type="button" class="btn sm" data-close="cvNodeDlg">关闭</button>
+    </div>
+    <form class="form-pane" id="cvNodeForm" autocomplete="off">
+      <div class="f2">
+        <label>节点 id<input id="cvNodeId" maxlength="40" placeholder="如 shot3_t2i"></label>
+        <label>标题<input id="cvNodeTitle" maxlength="60" placeholder="如 镜头3 文生图"></label>
+      </div>
+      <label>能力<select id="cvNodeCap"></select></label>
+      <div class="f2">
+        <label>所属节点组<select id="cvNodeGroup"></select></label>
+        <label>初始参数（可选 JSON）<input id="cvNodeParams" placeholder='{"prompt":""}' spellcheck="false"></label>
+      </div>
+      <p class="cfg-hint" id="cvNodePortsHint"></p>
+      <div class="err" id="cvNodeErr"></div>
+      <div class="form-foot">
+        <span class="ver-info"></span>
+        <button type="button" class="btn sm" data-close="cvNodeDlg">取消</button>
+        <button type="submit" class="btn primary sm">添加节点</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- 运行记录 -->
+<dialog id="cvRunDlg">
+  <div class="dv">
+    <div class="dv-head">
+      <div><div class="dv-title">运行记录</div><div class="dv-meta" id="cvRunDlgMeta"></div></div>
+      <button type="button" class="btn sm" data-close="cvRunDlg">关闭</button>
+    </div>
+    <div class="dv-body" id="cvRunDlgBody"></div>
+  </div>
+</dialog>
+
+<!-- 工作流契约 -->
+<dialog id="cvContractDlg" class="solo-dlg">
+  <div class="dv">
+    <div class="dv-head">
+      <div><div class="dv-title">工作流契约</div><div class="dv-meta">契约只是一组可删可改的校验规则，可随时更换或清空</div></div>
+      <button type="button" class="btn sm" data-close="cvContractDlg">关闭</button>
+    </div>
+    <form class="form-pane" id="cvContractForm" autocomplete="off">
+      <label>契约<select id="cvContractSel"></select></label>
+      <p class="cfg-hint" id="cvContractHint"></p>
+      <div class="form-foot">
+        <span class="ver-info"></span>
+        <button type="button" class="btn sm" data-close="cvContractDlg">取消</button>
+        <button type="submit" class="btn primary sm">应用</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <input type="file" id="impFile" class="hidden" accept=".json,.md,.txt">
 <input type="file" id="wsFile" class="hidden" multiple>
+<div class="cv-toast" id="cvToast"></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -1005,8 +1401,11 @@ function syncViews() {
   $("#viewTask").classList.toggle("hidden", state.view !== "task");
   $("#viewAssets").classList.toggle("hidden", state.view !== "assets");
   $("#viewConfig").classList.toggle("hidden", state.view !== "config");
+  $("#viewCanvas").classList.toggle("hidden", state.view !== "canvas");
+  document.body.classList.toggle("cv-focus", state.view === "canvas");
   $("#assetNavBtn").classList.toggle("on", state.view === "assets");
   $("#configNavBtn").classList.toggle("on", state.view === "config");
+  $("#canvasNavBtn").classList.toggle("on", state.view === "canvas");
   if (state.view === "task") {
     const eTab = effectiveTaskTab();
     document.querySelectorAll("#taskTabs .ttab").forEach(b => b.classList.toggle("on", b.dataset.ttab === eTab));
@@ -2358,6 +2757,7 @@ async function evoAction(id, action) {
 /* ---------- global actions ---------- */
 function handleGlobalAct(act) {
   if (act === "go-new") goNew(null, true);
+  else if (act === "go-canvas") goCanvas();
   else if (act === "go-assets") goAssets();
   else if (act === "go-config") goConfig();
   else if (act === "logout") doLogout();
@@ -2609,6 +3009,1726 @@ $("#evoForm").addEventListener("submit", submitEvo);
 $("#impFile").addEventListener("change", handleImportFile);
 $("#wsFile").addEventListener("change", () => { wsUploadFiles($("#wsFile").files); });
 
+/* ---------- canvas studio (P3) ---------- */
+const cv = {
+  libraryLoaded: false, list: [], templates: [], contracts: [],
+  id: "", data: null, versions: [], runs: [],
+  selNode: "", selEdge: "", selGroup: "",
+  mode: "canvas", sideTab: "tpl", inspTab: "node",
+  run: null, runDetail: null, poll: 0, pollBusy: false,
+  tlNode: "", viewing: 0, busy: false, loadSeq: 0, lastErr: "",
+  tplDlg: null
+};
+const CV_NODE_W = 196, CV_COL_W = 280, CV_PAD_X = 44, CV_PAD_Y = 44, CV_ROW_H = 22;
+
+let cvToastTimer = 0;
+function cvToast(msg, isErr) {
+  const el = $("#cvToast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.toggle("err", !!isErr);
+  el.classList.add("show");
+  clearTimeout(cvToastTimer);
+  cvToastTimer = setTimeout(() => el.classList.remove("show"), isErr ? 4200 : 2600);
+}
+function cvSameJson(a, b) { return JSON.stringify(cvSortObj(a)) === JSON.stringify(cvSortObj(b)); }
+function cvSortObj(v) {
+  if (Array.isArray(v)) return v.map(cvSortObj);
+  if (v && typeof v === "object") { const o = {}; Object.keys(v).sort().forEach(k => { o[k] = cvSortObj(v[k]); }); return o; }
+  return v;
+}
+function cvValSummary() {
+  const val = cv.data && cv.data.validation;
+  if (!val) return { errors: 0, warns: 0, text: "", cls: "" };
+  const f = val.findings || [];
+  const errors = f.filter(x => x.level === "error").length;
+  const warns = f.filter(x => x.level === "warn").length;
+  if (errors) return { errors, warns, text: errors + " 错误" + (warns ? " · " + warns + " 提示" : ""), cls: "bad" };
+  if (warns) return { errors, warns, text: warns + " 提示", cls: "warn" };
+  return { errors, warns, text: "通过", cls: "" };
+}
+function cvReadOnly() {
+  const c = cv.data && cv.data.canvas;
+  return !!(c && c.version !== c.current_version);
+}
+function cvStateLabel(st) {
+  return { dirty: "待重跑", done: "完成", cached: "缓存命中", running: "运行中", error: "失败", blocked: "被阻塞", idle: "未运行" }[st] || st || "未运行";
+}
+function cvRunStatusLabel(st) {
+  return { running: "运行中", done: "完成", partial: "部分完成", failed: "失败" }[st] || st || "—";
+}
+function cvSourceLabel(s) {
+  return { create: "创建", template: "模板创建", human: "人工编辑", ops: "变更操作", rollback: "回滚", ai: "AI 编辑", save: "保存" }[s] || s || "";
+}
+function cvTypeClass(t) {
+  const s = String(t || "any").toLowerCase();
+  return (s === "text" || s === "image" || s === "video" || s === "audio") ? s : "any";
+}
+function cvCap(name) {
+  return (state.caps || []).find(c => c.kind === "component" && (c.name === name || c.id === name)) || null;
+}
+function cvComponentCaps() {
+  return (state.caps || []).filter(c => c.kind === "component");
+}
+function cvPortsOf(capName) {
+  const c = cvCap(capName);
+  if (c && c.ports && (Array.isArray(c.ports.inputs) || Array.isArray(c.ports.outputs))) {
+    return { inputs: c.ports.inputs || [], outputs: c.ports.outputs || [] };
+  }
+  if (c) {
+    const spec = (c.spec && typeof c.spec === "object") ? c.spec : {};
+    const ins = Object.keys(spec.inputs || {}).map(k => ({
+      name: k, type: "any", required: !!(spec.inputs[k] && spec.inputs[k].required), ordered: false, bind: k
+    }));
+    return { inputs: ins, outputs: [{ name: "out", type: "any" }] };
+  }
+  return { inputs: [], outputs: [{ name: "out", type: "any" }] };
+}
+function cvNodePorts(node, g) {
+  const base = cvPortsOf(node.capability);
+  const ins = (base.inputs || []).map(p => Object.assign({}, p));
+  const outs = (base.outputs || []).map(p => Object.assign({}, p));
+  for (const e of ((g && g.edges) || [])) {
+    if (e.to[0] === node.id && !ins.some(p => p.name === e.to[1])) ins.push({ name: e.to[1], type: "any", required: false, ordered: false, bind: e.to[1] });
+    if (e.from[0] === node.id && !outs.some(p => p.name === e.from[1])) outs.push({ name: e.from[1], type: "any" });
+  }
+  return { inputs: ins, outputs: outs };
+}
+function cvReaches(g, a, b) {
+  if (a === b) return true;
+  const seen = new Set([a]);
+  const stack = [a];
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const e of (g.edges || [])) {
+      if (e.from[0] !== cur) continue;
+      const nxt = e.to[0];
+      if (nxt === b) return true;
+      if (!seen.has(nxt)) { seen.add(nxt); stack.push(nxt); }
+    }
+  }
+  return false;
+}
+function cvDownstream(g, nid) {
+  const out = new Set();
+  const stack = [nid];
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const e of (g.edges || [])) {
+      if (e.from[0] === cur && e.to[0] !== nid && !out.has(e.to[0])) { out.add(e.to[0]); stack.push(e.to[0]); }
+    }
+  }
+  return Array.from(out);
+}
+function cvNodeState(nid) {
+  const st = cv.data && cv.data.state;
+  const base = (st && st.nodes && st.nodes[nid]) ? st.nodes[nid] : { state: "idle", reason: "", last: null };
+  const rd = cv.runDetail;
+  const rr = cv.run || (rd && rd.run);
+  if (rd && rr && rr.status === "running") {
+    const row = (rd.nodes || []).find(x => x.node_id === nid);
+    if (row) {
+      if (row.status === "done") return { state: row.cache_hit ? "cached" : "done", reason: row.cache_hit ? "缓存命中" : "", last: row };
+      return { state: row.status, reason: row.error || "", last: row };
+    }
+    if ((rr.targets || []).includes(nid)) return { state: "running", reason: "运行中或排队中", last: null };
+  }
+  return base;
+}
+function cvStatePill(nid, idAttr) {
+  const s = cvNodeState(nid);
+  const clsMap = { dirty: "waiting", done: "done", cached: "done", running: "running", error: "failed", blocked: "", idle: "" };
+  const cls = clsMap[s.state] !== undefined ? clsMap[s.state] : "";
+  const gray = s.state === "blocked" || s.state === "idle";
+  return `<span class="st ${cls}"${idAttr ? ` id="${idAttr}"` : ""}${gray ? ' style="color:var(--faint);background:var(--soft)"' : ""}>${esc(cvStateLabel(s.state))}</span>`;
+}
+function cvUpdateInspState() {
+  if (cv.inspTab !== "node" || !cv.selNode) return;
+  const el = $("#cvInspState");
+  if (el && cv.data) el.outerHTML = cvStatePill(cv.selNode, "cvInspState");
+}
+
+/* ---- layout & graph rendering ---- */
+function cvNodeSize(node, g, st) {
+  const ports = cvNodePorts(node, g);
+  const rows = Math.max(ports.inputs.length, ports.outputs.length);
+  const hasThumb = !!(st && st.last && st.last.asset_ids && st.last.asset_ids.length);
+  const hasErr = !!(st && (st.state === "error" || st.state === "blocked") && ((st.last && st.last.error) || st.reason));
+  return { w: CV_NODE_W, h: 54 + rows * 16 + (hasThumb ? 58 : 0) + (hasErr ? 31 : 0) };
+}
+function cvLayout(g, states) {
+  const nodes = g.nodes || [];
+  const ids = new Set(nodes.map(n => n.id));
+  const adj = {}, indeg = {};
+  nodes.forEach(n => { adj[n.id] = new Set(); indeg[n.id] = 0; });
+  (g.edges || []).forEach(e => {
+    const a = e.from[0], b = e.to[0];
+    if (ids.has(a) && ids.has(b) && a !== b && !adj[a].has(b)) { adj[a].add(b); indeg[b]++; }
+  });
+  const layer = {};
+  const q = nodes.filter(n => !indeg[n.id]).map(n => n.id);
+  q.forEach(id => { layer[id] = 0; });
+  let maxLayer = 0;
+  while (q.length) {
+    const a = q.shift();
+    for (const b of adj[a]) {
+      layer[b] = Math.max(layer[b] || 0, (layer[a] || 0) + 1);
+      maxLayer = Math.max(maxLayer, layer[b]);
+      if (--indeg[b] === 0) q.push(b);
+    }
+  }
+  nodes.forEach(n => { if (layer[n.id] === undefined) layer[n.id] = maxLayer + 1; });
+  const cols = {};
+  nodes.forEach(n => { (cols[layer[n.id]] = cols[layer[n.id]] || []).push(n); });
+  const pos = {};
+  Object.keys(cols).map(Number).sort((a, b) => a - b).forEach(c => {
+    let y = CV_PAD_Y;
+    cols[c].forEach(n => {
+      const sz = cvNodeSize(n, g, states[n.id]);
+      const hp = n.pos && typeof n.pos.x === "number" && typeof n.pos.y === "number";
+      pos[n.id] = {
+        x: hp ? n.pos.x : CV_PAD_X + c * CV_COL_W,
+        y: hp ? n.pos.y : y,
+        w: sz.w, h: sz.h
+      };
+      y += sz.h + CV_ROW_H;
+    });
+  });
+  return pos;
+}
+function cvGroupBoxes(g, pos) {
+  const groups = g.groups || [];
+  const memo = {};
+  function boxOf(gid, stack) {
+    if (memo[gid]) return memo[gid];
+    if (stack.has(gid)) return null;
+    stack.add(gid);
+    let b = null;
+    const add = (x1, y1, x2, y2) => {
+      b = b ? { x1: Math.min(b.x1, x1), y1: Math.min(b.y1, y1), x2: Math.max(b.x2, x2), y2: Math.max(b.y2, y2) } : { x1, y1, x2, y2 };
+    };
+    (g.nodes || []).forEach(n => {
+      if (n.group === gid && pos[n.id]) { const p = pos[n.id]; add(p.x, p.y, p.x + p.w, p.y + p.h); }
+    });
+    groups.forEach(c => {
+      if (c.parent === gid) { const cb = boxOf(c.id, stack); if (cb) add(cb.x1, cb.y1, cb.x2, cb.y2); }
+    });
+    stack.delete(gid);
+    memo[gid] = b;
+    return b;
+  }
+  const out = {};
+  groups.forEach(gr => {
+    const b = boxOf(gr.id, new Set());
+    if (b) out[gr.id] = { x: Math.round(b.x1 - 14), y: Math.round(b.y1 - 26), w: Math.round(b.x2 - b.x1 + 28), h: Math.round(b.y2 - b.y1 + 40) };
+  });
+  return out;
+}
+function cvGroupHtml(gr, boxes) {
+  const b = boxes[gr.id];
+  if (!b) return "";
+  const members = (cv.data.canvas.graph.nodes || []).filter(n => n.group === gr.id).map(n => n.id);
+  const dirty = members.some(nid => cvNodeState(nid).state === "dirty");
+  const params = gr.params || {};
+  const pv = Object.keys(params).map(k => `${k}=${typeof params[k] === "string" ? params[k] : JSON.stringify(params[k])}`).join(" · ");
+  return `<div class="cv-group${cv.selGroup === gr.id ? " sel" : ""}${dirty ? " dirty" : ""}" data-gid="${esc(gr.id)}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">
+    <div class="cv-ghead"><span class="cv-gname">${esc(gr.title || gr.id)}</span><span class="cv-gparams">${esc(pv)}</span></div>
+  </div>`;
+}
+function cvNodeHtml(n, g, pos, st) {
+  const ports = cvNodePorts(n, g);
+  const stState = (st && st.state) || "idle";
+  const p = pos[n.id];
+  if (!p) return "";
+  const inSet = new Set((g.edges || []).filter(e => e.to[0] === n.id).map(e => e.to[1]));
+  const outSet = new Set((g.edges || []).filter(e => e.from[0] === n.id).map(e => e.from[1]));
+  const inHtml = ports.inputs.map(pt => `<div class="cv-port${pt.required ? " req" : ""}" title="${esc(pt.name)} · ${esc(pt.type || "any")}${pt.ordered ? " · 有序" : ""}"><span class="cv-port-dot t-${cvTypeClass(pt.type)}${inSet.has(pt.name) ? " filled" : ""}" data-dir="in" data-port="${esc(pt.name)}"></span><span class="cv-port-name">${esc(pt.name)}</span></div>`).join("");
+  const outHtml = ports.outputs.map(pt => `<div class="cv-port" title="${esc(pt.name)} · ${esc(pt.type || "any")}"><span class="cv-port-name">${esc(pt.name)}</span><span class="cv-port-dot t-${cvTypeClass(pt.type)}${outSet.has(pt.name) ? " filled" : ""}" data-dir="out" data-port="${esc(pt.name)}"></span></div>`).join("");
+  let thumb = "";
+  const aid = st && st.last && st.last.asset_ids && st.last.asset_ids[0];
+  if (aid) {
+    const ot = cvTypeClass((ports.outputs[0] && ports.outputs[0].type) || "any");
+    const src = `/api/assets/${encodeURIComponent(aid)}/raw`;
+    if (ot === "image") thumb = `<div class="cv-thumb"><img src="${src}" alt="" loading="lazy"></div>`;
+    else thumb = `<div class="cv-thumb"><span>${ot === "video" ? "▶ video" : ot === "audio" ? "♪ audio" : "T 文本"}</span></div>`;
+  }
+  const errText = (stState === "error" || stState === "blocked") ? ((st && st.last && st.last.error) || (st && st.reason) || "") : "";
+  const errHtml = errText ? `<div class="cv-node-err">${esc(errText)}</div>` : "";
+  const reason = esc((st && (st.reason || (st.last && st.last.error))) || "");
+  return `<div class="cv-node st-${esc(stState)}${cv.selNode === n.id ? " sel" : ""}" data-nid="${esc(n.id)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px" title="${reason}">
+    <div class="cv-node-top"><span class="cv-node-title">${esc(n.title || n.id)}</span><span class="cv-node-dot"></span></div>
+    <div class="cv-node-sub">${esc(n.capability)}</div>
+    <div class="cv-ports"><div class="cv-ports-col in">${inHtml}</div><div class="cv-ports-col out">${outHtml}</div></div>
+    ${thumb}${errHtml}
+  </div>`;
+}
+function cvFindDot(nodeEl, dir, port) {
+  if (!nodeEl) return null;
+  const list = nodeEl.querySelectorAll(`.cv-port-dot[data-dir="${dir}"]`);
+  for (const d of list) { if (d.dataset.port === port) return d; }
+  return null;
+}
+function cvDrawWires() {
+  const world = $("#cvWorld"), svg = $("#cvWires");
+  if (!world || !svg || !cv.data) return;
+  const wr = world.getBoundingClientRect();
+  const g = cv.data.canvas.graph || { nodes: [], edges: [] };
+  const nodeEls = {};
+  world.querySelectorAll(".cv-node").forEach(el => { nodeEls[el.dataset.nid] = el; });
+  const nodesById = {};
+  (g.nodes || []).forEach(n => { nodesById[n.id] = n; });
+  let html = "";
+  for (const e of (g.edges || [])) {
+    const a = cvFindDot(nodeEls[e.from[0]], "out", e.from[1]);
+    const b = cvFindDot(nodeEls[e.to[0]], "in", e.to[1]);
+    if (!a || !b) continue;
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    const x1 = ra.left + ra.width / 2 - wr.left, y1 = ra.top + ra.height / 2 - wr.top;
+    const x2 = rb.left + rb.width / 2 - wr.left, y2 = rb.top + rb.height / 2 - wr.top;
+    const dx = Math.max(36, Math.abs(x2 - x1) * 0.5);
+    const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    const sn = nodesById[e.from[0]];
+    const pt = sn ? cvNodePorts(sn, g).outputs.find(o => o.name === e.from[1]) : null;
+    const tc = cvTypeClass(pt ? pt.type : "any");
+    const sel = cv.selEdge === e.id ? " sel" : "";
+    html += `<path class="cv-wire-hit" data-edge="${esc(e.id)}" d="${d}"/><path class="cv-wire t-${tc}${sel}" d="${d}"/>`;
+    if (e.slot != null) html += `<text class="cv-wire-label" x="${(x2 - 11).toFixed(1)}" y="${(y2 - 9).toFixed(1)}">${esc(e.slot)}</text>`;
+  }
+  svg.innerHTML = html;
+  const W = world.offsetWidth, H = world.offsetHeight;
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+}
+function cvRenderGraph() {
+  const g = cv.data.canvas.graph || { nodes: [], edges: [], groups: [] };
+  const states = {};
+  (g.nodes || []).forEach(n => { states[n.id] = cvNodeState(n.id); });
+  const pos = cvLayout(g, states);
+  let maxX = 0, maxY = 0;
+  Object.values(pos).forEach(p => { maxX = Math.max(maxX, p.x + p.w); maxY = Math.max(maxY, p.y + p.h); });
+  const boxes = cvGroupBoxes(g, pos);
+  Object.values(boxes).forEach(b => { maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h); });
+  const world = $("#cvWorld");
+  world.style.width = Math.max(maxX + 44, 560) + "px";
+  world.style.height = Math.max(maxY + 44, 380) + "px";
+  let html = `<svg class="cv-wires" id="cvWires" xmlns="http://www.w3.org/2000/svg"></svg>`;
+  (g.groups || []).forEach(gr => { html += cvGroupHtml(gr, boxes); });
+  (g.nodes || []).forEach(n => { html += cvNodeHtml(n, g, pos, states[n.id]); });
+  world.innerHTML = html;
+  cvDrawWires();
+}
+
+/* ---- timeline (有序输入端口视图) ---- */
+function cvRenderTimeline() {
+  const el = $("#cvTimeline");
+  if (!cv.data) { el.innerHTML = ""; return; }
+  const g = cv.data.canvas.graph || { nodes: [], edges: [] };
+  const nodes = g.nodes || [];
+  const orderedNodes = nodes.filter(n => cvNodePorts(n, g).inputs.some(p => p.ordered));
+  if (!orderedNodes.length) {
+    el.innerHTML = `<div class="tl-head"><div><div class="tl-title">时间线视图</div><div class="tl-sub">时间线是「有序输入端口」的另一种界面。当前画布没有声明了 ordered 的输入端口（例如成片合成的视频槽位），所以这里没有时间线可看。</div></div></div>`;
+    return;
+  }
+  if (!cv.tlNode || !orderedNodes.some(n => n.id === cv.tlNode)) cv.tlNode = orderedNodes[orderedNodes.length - 1].id;
+  const node = nodes.find(n => n.id === cv.tlNode) || orderedNodes[orderedNodes.length - 1];
+  const ports = cvNodePorts(node, g);
+  const ro = cvReadOnly();
+  const tabs = orderedNodes.map(n => `<button type="button" data-tl-node="${esc(n.id)}" class="${n.id === node.id ? "on" : ""}">${esc(n.title || n.id)} <span style="color:var(--faint)">· ${esc(n.id)}</span></button>`).join("");
+  let html = `<div class="tl-head"><div><div class="tl-title">时间线视图 · ${esc(node.title || node.id)}</div>
+    <div class="tl-sub">调整槽位顺序只改变「${esc(node.title || node.id)}」有序输入端口的顺序，不会触发任何素材重新生成；回画布再运行只会重跑这一个节点，上游全部走缓存。</div></div></div>`;
+  if (orderedNodes.length > 1) html += `<div class="tl-node-tabs">${tabs}</div>`;
+  const edges = g.edges || [];
+  for (const pt of ports.inputs) {
+    const list = edges.map((e, i) => ({ e, i })).filter(x => x.e.to[0] === node.id && x.e.to[1] === pt.name)
+      .sort((a, b) => ((a.e.slot != null ? a.e.slot : 1e9 + a.i) - (b.e.slot != null ? b.e.slot : 1e9 + b.i)) || (a.i - b.i))
+      .map(x => x.e);
+    let clips;
+    if (!list.length) {
+      clips = `<div class="tl-empty">${pt.ordered ? "这个有序端口还没有连线；可在画布中选中该节点添加连线" : "未连接"}</div>`;
+    } else {
+      clips = list.map((e, idx) => {
+        const src = nodes.find(n => n.id === e.from[0]);
+        const sst = cvNodeState(e.from[0]);
+        const sps = cvNodePorts(src || { id: e.from[0], capability: "" }, g).outputs;
+        const ot = sps.find(o => o.name === e.from[1]);
+        const tcls = cvTypeClass(ot ? ot.type : "any");
+        const aid = sst.last && sst.last.asset_ids && sst.last.asset_ids[0];
+        let vis = `<span>${tcls === "video" ? "▶ 未生成" : tcls === "image" ? "▣ 未生成" : tcls === "audio" ? "♪ 未生成" : "T 未生成"}</span>`;
+        if (aid) {
+          if (tcls === "image") vis = `<img src="/api/assets/${encodeURIComponent(aid)}/raw" alt="" loading="lazy">`;
+          else vis = `<span>${tcls === "video" ? "▶ 视频素材" : tcls === "audio" ? "♪ 音频素材" : "T 文本素材"}</span>`;
+        }
+        const ord = !!pt.ordered;
+        const sname = (src && (src.title || src.id)) || e.from[0];
+        return `<div class="tl-clip" data-eid="${esc(e.id)}" data-src="${esc(e.from[0])}" draggable="${ord && !ro ? "true" : "false"}" title="${esc(sname)} · ${esc(e.from[1])}">
+          <div>
+            <div class="cname">${esc(sname)}</div>
+            <div class="csub">${esc(e.from[0])}.${esc(e.from[1])}</div>
+            <div class="cvis">${vis}</div>
+          </div>
+          <div class="cmoves">
+            <span class="cidx">#${idx + 1}${e.slot != null ? " · slot " + esc(e.slot) : ""}</span>
+            ${ord ? `<button type="button" data-tl-move="-1" data-node="${esc(node.id)}" data-port="${esc(pt.name)}" data-eid="${esc(e.id)}" ${(idx === 0 || ro) ? "disabled" : ""} title="前移">←</button>
+            <button type="button" data-tl-move="1" data-node="${esc(node.id)}" data-port="${esc(pt.name)}" data-eid="${esc(e.id)}" ${(idx === list.length - 1 || ro) ? "disabled" : ""} title="后移">→</button>` : ""}
+          </div>
+        </div>`;
+      }).join("");
+    }
+    html += `<div class="tl-lane-row">
+      <div class="tl-lane-label">${esc(pt.name)}<span>${esc(pt.type || "any")}${pt.ordered ? " · 有序" : ""}</span></div>
+      <div class="tl-lane" data-node="${esc(node.id)}" data-port="${esc(pt.name)}" data-ordered="${pt.ordered ? "1" : "0"}">${clips}</div>
+    </div>`;
+  }
+  html += `<div class="tl-foot">槽位顺序保存在连线的 <code>slot</code> 字段；拖动片段或点 <code>←</code> <code>→</code> 即发送 <code>reorder_port</code> 变更（会生成一个新版本）。改完回画布运行，上游镜头走缓存，只有 <b>${esc(node.title || node.id)}</b> 重新合成。</div>`;
+  el.innerHTML = html;
+}
+
+/* ---- top bar / side / inspector / runbar ---- */
+function cvRenderTop() {
+  const c = cv.data && cv.data.canvas;
+  const val = cv.data && cv.data.validation;
+  const titleEl = $("#cvTitle");
+  const ro = cvReadOnly();
+  titleEl.disabled = !c || ro;
+  if (document.activeElement !== titleEl) titleEl.value = c ? (c.title || "") : "";
+  titleEl.placeholder = c ? "画布标题" : "未打开画布";
+  const cp = $("#cvContract");
+  if (c) {
+    cp.disabled = ro;
+    const ctr = val && val.contract;
+    if (ctr) cp.innerHTML = `契约：<b>${esc(ctr.name || ctr.id)}</b>${ctr.version ? " v" + esc(ctr.version) : ""}`;
+    else if (c.contract_id) cp.innerHTML = `契约：<b>${esc(c.contract_id)}</b>`;
+    else cp.textContent = "契约：未指定";
+  } else {
+    cp.disabled = true;
+    cp.textContent = "契约：未指定";
+  }
+  const ver = $("#cvVer");
+  if (c) {
+    ver.classList.remove("hidden");
+    ver.textContent = "v" + c.version;
+    ver.classList.toggle("warn", c.version !== c.current_version);
+  } else ver.classList.add("hidden");
+  const hist = $("#cvHist");
+  if (c && c.version !== c.current_version) {
+    hist.classList.remove("hidden");
+    hist.innerHTML = `<span class="pill warn">历史版本只读（当前 v${c.current_version}）</span><button type="button" class="btn tiny" data-cvact="back-current">回到当前</button>`;
+  } else hist.classList.add("hidden");
+  const vs = cvValSummary();
+  $("#cvValDot").className = "dot " + vs.cls;
+  $("#cvValTxt").textContent = vs.text ? " · " + vs.text : "";
+  const rb = $("#cvRunBtn");
+  const running = !!(cv.run && cv.run.status === "running");
+  const st = cv.data && cv.data.state;
+  const dirty = (st && st.dirty) ? st.dirty.length : 0;
+  rb.disabled = !c || ro || cv.busy || running || !!(val && !val.ok);
+  if (running) rb.textContent = "运行中…";
+  else if (!c) rb.textContent = "▶ 运行";
+  else if (!val || val.ok === false) rb.textContent = "▶ 运行";
+  else if (dirty > 0) rb.textContent = `▶ 运行 ${dirty} 个待重跑`;
+  else rb.textContent = "▶ 全部重跑";
+  rb.title = !c ? "" : running ? "运行进行中" : (val && !val.ok ? "校验存在错误，无法运行" : dirty > 0 ? "只运行待重跑节点（未变化的上游走缓存）" : "当前没有待重跑节点；点击将确认后强制重跑全部");
+  $("#cvTplBtn").disabled = !c || ro || running;
+  document.querySelectorAll("#cvModeSeg button").forEach(b => b.classList.toggle("on", b.dataset.cvmode === cv.mode));
+}
+function cvRenderSide() {
+  document.querySelectorAll("#cvSideTabs button").forEach(b => b.classList.toggle("on", b.dataset.cvside === cv.sideTab));
+  const tplPane = $("#cvTplPane"), listPane = $("#cvListPane"), foot = $("#cvSideFoot");
+  tplPane.classList.toggle("hidden", cv.sideTab !== "tpl");
+  listPane.classList.toggle("hidden", cv.sideTab !== "list");
+  if (cv.sideTab === "tpl") {
+    const full = cv.templates.filter(t => t.kind === "full");
+    const frag = cv.templates.filter(t => t.kind !== "full");
+    const card = t => {
+      const tag = t.scope === "official" ? `<span class="cv-tag">官方</span>` : t.scope === "team" ? `<span class="cv-tag team">团队</span>` : `<span class="cv-tag me">个人</span>`;
+      const pub = (t.scope === "personal" && state.me && state.me.is_admin) ? `<button type="button" class="cv-mini" data-cv-tpl-pub="${esc(t.id)}" title="发布为团队模板（管理员）">⇪</button>` : "";
+      return `<div class="cv-card" data-cv-tpl="${esc(t.id)}" role="button" tabindex="0" title="点击用此模板新建画布">
+        <div class="ct">${tag}<span class="cname">${esc(t.name)}</span>${pub}</div>
+        ${t.description ? `<div class="cd">${esc(t.description)}</div>` : ""}
+        <div class="cm">v${esc(t.version)} · ${(t.capabilities || []).length} 个能力${t.scope === "personal" ? " · 仅自己可见" : ""}</div>
+      </div>`;
+    };
+    tplPane.innerHTML = `<div class="cv-sec">整片模板</div>` +
+      (full.length ? full.map(card).join("") : `<div class="cv-empty">暂无整片模板</div>`) +
+      `<div class="cv-sec">镜头子图</div>` +
+      (frag.length ? frag.map(card).join("") : `<div class="cv-empty">暂无子图模板；把常用片段从画布「存为模板」即可复用</div>`);
+    foot.innerHTML = `<button type="button" class="btn sm" data-cvact="save-tpl" ${(cv.data && !cvReadOnly()) ? "" : "disabled"}>＋ 从当前画布存为模板</button>
+      <div style="font-size:10.5px;color:var(--faint);line-height:1.45">模板只是起点，不是关卡；保存时素材参数自动剥离为占位符。</div>`;
+  } else {
+    listPane.innerHTML = cv.list.length ? cv.list.map(c => `
+      <div class="cv-card${c.id === cv.id ? " on" : ""}" data-cv-open="${esc(c.id)}" role="button" tabindex="0">
+        <div class="ct"><span class="cname">${esc(c.title || c.id)}</span><span class="cv-tag">v${esc(c.version)}</span>
+          <button type="button" class="cv-mini danger" data-cv-del="${esc(c.id)}" title="删除画布">✕</button></div>
+        <div class="cm">${esc(shortTime(c.updated_at || c.created_at))} · ${esc(c.id)}</div>
+      </div>`).join("") : `<div class="cv-empty">还没有画布。切到「模板库」挑一个模板新建，或点下面的按钮建空画布。</div>`;
+    foot.innerHTML = `<button type="button" class="btn sm" data-cvact="new-empty">＋ 新建空画布</button>`;
+  }
+}
+function cvRenderStage() {
+  const wrap = $("#cvCanvasWrap"), world = $("#cvWorld");
+  const tl = $("#cvTimeline"), legend = $("#cvLegend"), tip = $("#cvTip");
+  const tools = $("#cvTools");
+  const has = !!(cv.data && cv.data.canvas);
+  $("#cvWelcome").classList.toggle("hidden", has);
+  if (tools) tools.classList.toggle("hidden", !has || cv.mode !== "canvas");
+  if (!has) {
+    world.innerHTML = `<svg class="cv-wires" id="cvWires" xmlns="http://www.w3.org/2000/svg"></svg>`;
+    wrap.classList.remove("hidden");
+    tl.classList.add("hidden");
+    legend.classList.add("hidden");
+    tip.classList.add("hidden");
+    return;
+  }
+  const showTl = cv.mode === "timeline";
+  wrap.classList.toggle("hidden", showTl);
+  tl.classList.toggle("hidden", !showTl);
+  legend.classList.toggle("hidden", showTl);
+  tip.classList.toggle("hidden", showTl);
+  if (showTl) { cvRenderTimeline(); return; }
+  cvRenderGraph();
+}
+function cvRenderRunbar() {
+  const el = $("#cvRunBar");
+  const c = cv.data && cv.data.canvas;
+  if (!c) {
+    el.className = "cv-runbar";
+    el.innerHTML = `<span class="rb-dot"></span><span>未打开画布</span>`;
+    return;
+  }
+  if (cvReadOnly()) {
+    el.className = "cv-runbar";
+    el.innerHTML = `<span class="rb-dot"></span><span>正在查看历史版本 v${esc(c.version)}（只读）</span><span class="sep"></span><span>回到当前版本可查看运行状态与修改</span><span class="spacer"></span><button type="button" class="rb-btn" data-cvact="back-current">回到当前</button>`;
+    return;
+  }
+  const rr = cv.run;
+  let cls = "", html = "";
+  if (rr && rr.status === "running") {
+    cls = "busy";
+    html = `<span class="rb-dot"></span><span>运行中</span><span class="sep"></span>
+      <span>已记录 <b>${rr.done || 0}</b> / ${rr.total || 0}</span><span class="sep"></span>
+      <span>缓存 <b>${rr.cached || 0}</b></span><span class="sep"></span>
+      <span>新调用 <b>${rr.calls || 0}</b></span><span class="sep"></span>
+      <span>token <b>${compact(rr.tokens || 0)}</b></span>
+      <span class="spacer"></span><span style="color:var(--faint)">${esc(rr.run_id || "")}</span>`;
+  } else {
+    const st = cv.data.state || {};
+    const dirty = (st.dirty || []).length;
+    if (dirty > 0) { cls = ""; html = `<span class="rb-dot"></span><span><b>${dirty}</b> 个节点待重跑</span>`; }
+    else { cls = "ok"; html = `<span class="rb-dot"></span><span>全部节点为最新（待重跑 0）</span>`; }
+    const last = (cv.runs && cv.runs[0]) || null;
+    if (last) {
+      html += `<span class="sep"></span><span>上次运行 ${esc(cvRunStatusLabel(last.status))} · 完成 ${last.done}（缓存 ${last.cached} · 新调用 ${last.calls}）${last.errors ? " · 失败 " + last.errors : ""}${last.blocked ? " · 阻断 " + last.blocked : ""}${last.tokens ? " · token " + compact(last.tokens) : ""} · ${esc(shortTime(last.started_at))}</span>
+        <span class="spacer"></span><button type="button" class="rb-btn" data-cvact="open-run" data-run="${esc(last.run_id)}">详情</button>`;
+    } else {
+      html += `<span class="sep"></span><span>还没有运行过</span>`;
+    }
+  }
+  el.className = "cv-runbar " + cls;
+  el.innerHTML = html;
+}
+function cvRenderInsp() {
+  const body = $("#cvInspBody");
+  document.querySelectorAll("#cvInspTabs button").forEach(b => b.classList.toggle("on", b.dataset.cvinsp === cv.inspTab));
+  if (!(cv.data && cv.data.canvas)) {
+    body.innerHTML = `<div class="cv-empty">还没有打开画布。从模板库新建，或在「我的画布」里打开一个。</div>`;
+    return;
+  }
+  let html;
+  if (cv.inspTab === "check") html = cvInspCheckHtml();
+  else if (cv.inspTab === "versions") html = cvInspVersionsHtml();
+  else html = cvInspNodeHtml();
+  body.innerHTML = html;
+  body.scrollTop = 0;
+}
+function cvRenderAll() {
+  cvRenderTop();
+  cvRenderSide();
+  cvRenderStage();
+  cvRenderInsp();
+  cvRenderRunbar();
+}
+
+/* ---- inspector contents ---- */
+function cvInspNodeHtml() {
+  const g = cv.data.canvas.graph || { nodes: [], edges: [], groups: [] };
+  if (cv.selEdge) {
+    const h = cvInspEdgeHtml(g);
+    if (h) return h;
+  }
+  if (cv.selGroup) {
+    const gr = (g.groups || []).find(x => x.id === cv.selGroup);
+    if (gr) return cvInspGroupHtml(gr, g);
+  }
+  if (cv.selNode) {
+    const n = (g.nodes || []).find(x => x.id === cv.selNode);
+    if (n) return cvInspNodeFormHtml(n, g);
+  }
+  return `<div class="cv-kicker">检查器</div>
+    <div class="cv-empty" style="text-align:left;padding:10px 2px">在画布中选中<b>节点</b>编辑参数与连线；点击<b>连线</b>可查看或删除；点击<b>节点组</b>可编辑组级参数（例如每个镜头的运镜 <code>$group.motion</code>）。</div>
+    <div class="cv-insp-sec">画布操作</div>
+    <div class="cv-insp-actions">
+      <button type="button" class="btn sm" data-cvact="add-node">＋ 节点</button>
+      <button type="button" class="btn sm" data-cvact="fit-layout">自动布局</button>
+    </div>`;
+}
+function cvParamFieldHtml(key, cur, has, meta, note) {
+  meta = meta || {};
+  const val = has ? cur : "";
+  let ctl = "", kind = "str";
+  const def = meta.default;
+  const isRef = has && typeof cur === "string" && /^\$(group|param)\./.test(cur.trim());
+  if (Array.isArray(meta.enum) && meta.enum.length) {
+    const opts = meta.enum.map(x => `<option value="${esc(x)}"${String(x) === String(val) ? " selected" : ""}>${esc(x)}</option>`).join("");
+    const extra = (has && !meta.enum.some(x => String(x) === String(val))) ? `<option value="${esc(val)}" selected>${esc(val)}</option>` : "";
+    ctl = `<select data-cv-param="${esc(key)}" data-cv-kind="str">${opts}${extra}</select>`;
+  } else if (has && typeof cur === "boolean") {
+    kind = "bool";
+    ctl = `<select data-cv-param="${esc(key)}" data-cv-kind="bool"><option value="false"${cur === false ? " selected" : ""}>false（否）</option><option value="true"${cur === true ? " selected" : ""}>true（是）</option></select>`;
+  } else if (has && typeof cur === "object" && cur !== null) {
+    kind = "json";
+    ctl = `<textarea class="mono" data-cv-param="${esc(key)}" data-cv-kind="json" spellcheck="false" rows="3">${esc(JSON.stringify(cur, null, 2))}</textarea>`;
+  } else if (meta.type === "number" || (has && typeof cur === "number")) {
+    kind = "number";
+    ctl = `<input type="number" step="any" data-cv-param="${esc(key)}" data-cv-kind="number" value="${esc(val)}"${def !== undefined ? ` placeholder="${esc(def)}"` : ""}>`;
+  } else {
+    const longText = (typeof val === "string" && (val.length > 48 || val.indexOf("\n") >= 0)) || (meta.type === "text" && /prompt|text|desc|note|narration|content/i.test(key));
+    if (longText) ctl = `<textarea data-cv-param="${esc(key)}" data-cv-kind="str" rows="3"${def !== undefined ? ` placeholder="${esc(String(def))}"` : ""}>${esc(val)}</textarea>`;
+    else ctl = `<input type="text" data-cv-param="${esc(key)}" data-cv-kind="str" value="${esc(val)}"${def !== undefined ? ` placeholder="${esc(String(def))}"` : ""} spellcheck="false">`;
+  }
+  const hints = [];
+  if (meta.description) hints.push(esc(meta.description));
+  if (def !== undefined && def !== null && def !== "") hints.push(`默认 <span class="ref">${esc(typeof def === "string" ? (def.length > 80 ? def.slice(0, 80) + "…" : def) : JSON.stringify(def))}</span>`);
+  if (meta.required) hints.push(`<span class="warn-t">必填</span>`);
+  if (isRef) hints.push(`引用 <span class="ref">${esc(cur.trim())}</span>${note || ""}`);
+  else if (note && /连线/.test(note)) hints.push(`<span class="warn-t">${esc(note)}</span>`);
+  return `<div class="cv-field"><label>${esc(key)}${meta.required ? ' <span class="req">*</span>' : ""}${has ? "" : ' <span style="font-weight:400;color:var(--faint)">（未设置）</span>'}</label>${ctl}${hints.length ? `<div class="hint">${hints.join(" · ")}</div>` : ""}</div>`;
+}
+function cvInspNodeFormHtml(n, g) {
+  const st = cvNodeState(n.id);
+  const cap = cvCap(n.capability);
+  const ports = cvNodePorts(n, g);
+  const specInputs = (cap && cap.inputs) || [];
+  const inByName = {};
+  specInputs.forEach(x => { inByName[x.name] = x; });
+  const ro = cvReadOnly();
+  const running = !!(cv.run && cv.run.status === "running");
+  const keySet = [];
+  specInputs.forEach(x => { if (!keySet.includes(x.name)) keySet.push(x.name); });
+  Object.keys(n.params || {}).forEach(k => { if (!keySet.includes(k)) keySet.push(k); });
+  const incoming = (g.edges || []).filter(e => e.to[0] === n.id);
+  const edgeOnPort = {};
+  incoming.forEach(e => { (edgeOnPort[e.to[1]] = edgeOnPort[e.to[1]] || []).push(e); });
+  const caps = cvComponentCaps();
+  let capOpts = caps.map(c => `<option value="${esc(c.name)}"${(c.name === n.capability || c.id === n.capability) ? " selected" : ""}>${esc(c.name)}${c.status && c.status !== "active" ? "（" + esc(c.status) + "）" : ""}</option>`).join("");
+  if (!caps.some(c => c.name === n.capability || c.id === n.capability)) capOpts = `<option value="${esc(n.capability)}" selected>${esc(n.capability)}（不存在）</option>` + capOpts;
+  const portTxt = ps => (ps || []).map(p => `${p.name}(${p.type || "any"}${p.required ? "，必填" : ""}${p.ordered ? "，有序" : ""})`).join("、") || "无";
+  const capHint = cap ? `输入：${esc(portTxt(ports.inputs))} ｜ 输出：${esc(portTxt(ports.outputs))}${ro ? "" : "<br>改能力不会自动改连线，保存后看校验结果再调整。"}` : "能力不存在或已停用；请更换能力。";
+  const paramHtml = keySet.map(k => {
+    const has = Object.prototype.hasOwnProperty.call(n.params || {}, k);
+    const meta = inByName[k] || {};
+    if (meta.type === "asset" && !has) return "";
+    return cvParamFieldHtml(k, has ? n.params[k] : "", has, meta, edgeOnPort[k] ? "（该端口有连线时以连线数据为准）" : "");
+  }).join("");
+  let edgeHtml = "";
+  for (const pt of ports.inputs) {
+    const list = incoming.map((e, i) => ({ e, i })).filter(x => x.e.to[1] === pt.name)
+      .sort((a, b) => ((a.e.slot != null ? a.e.slot : 1e9 + a.i) - (b.e.slot != null ? b.e.slot : 1e9 + b.i)))
+      .map(x => x.e);
+    const rows = list.map((e, i) => {
+      const src = (g.nodes || []).find(x => x.id === e.from[0]);
+      const canMove = list.length > 1;
+      return `<div class="cv-edge-row">
+        <span class="slot">${e.slot != null ? "#" + esc(e.slot) : ""}</span>
+        <span class="en" title="${esc(e.from[0])}.${esc(e.from[1])}">${esc(src ? (src.title || src.id) : e.from[0])} · ${esc(e.from[1])}</span>
+        ${canMove ? `<button type="button" class="cv-mini" data-cvi-act="edge-move" data-edge="${esc(e.id)}" data-node="${esc(n.id)}" data-port="${esc(pt.name)}" data-dir="-1" ${(i === 0 || ro) ? "disabled" : ""} title="前移">↑</button>
+        <button type="button" class="cv-mini" data-cvi-act="edge-move" data-edge="${esc(e.id)}" data-node="${esc(n.id)}" data-port="${esc(pt.name)}" data-dir="1" ${(i === list.length - 1 || ro) ? "disabled" : ""} title="后移">↓</button>` : ""}
+        <button type="button" class="cv-mini danger" data-cvi-act="edge-del" data-edge="${esc(e.id)}" ${ro ? "disabled" : ""} title="删除连线">✕</button>
+      </div>`;
+    }).join("");
+    const cands = [];
+    for (const sn of (g.nodes || [])) {
+      if (sn.id === n.id) continue;
+      if (cvReaches(g, n.id, sn.id)) continue;
+      for (const sp of cvNodePorts(sn, g).outputs) {
+        if (list.some(e => e.from[0] === sn.id && e.from[1] === sp.name)) continue;
+        cands.push({ sn, sp });
+      }
+    }
+    const candOpts = cands.map(({ sn, sp }) => `<option value="${esc(sn.id + "|" + sp.name)}">${esc((sn.title || sn.id) + " · " + sp.name + "（" + (sp.type || "any") + "）")}</option>`).join("");
+    edgeHtml += `<div class="cv-edge-port">
+      <div class="ep-head"><span class="cv-port-dot t-${cvTypeClass(pt.type)}${list.length ? " filled" : ""}"></span><span>${esc(pt.name)}</span><span class="ptype">${esc(pt.type || "any")}${pt.required ? " · 必填" : ""}${pt.ordered ? " · 有序" : ""}</span></div>
+      ${rows || `<div class="hint" style="font-size:10.5px;color:var(--faint)">未连接</div>`}
+      ${(cands.length && !ro) ? `<div class="cv-edge-add"><select><option value="">选择来源输出端口…</option>${candOpts}</select><button type="button" class="btn tiny" data-cvi-act="add-edge" data-port="${esc(pt.name)}">＋连线</button></div>` : ""}
+    </div>`;
+  }
+  const valOk = !!(cv.data.validation && cv.data.validation.ok);
+  const runDis = (ro || running || !valOk) ? "disabled" : "";
+  const pv = cvNodePreviewHtml(n, g, st, ports);
+  return `<div class="cv-kicker">选中节点</div>
+    <div class="cv-h"><h3>${esc(n.title || n.id)}</h3>${cvStatePill(n.id, "cvInspState")}</div>
+    <div class="cv-cap">${esc(n.id)} · ${esc(n.capability)}${n.capability_version ? " v" + esc(n.capability_version) : ""}</div>
+    ${st.reason ? `<div class="hint" style="margin-top:5px;font-size:10.5px;color:var(--sub)">${esc(st.reason)}</div>` : ""}
+    <div class="cv-insp-sec">节点</div>
+    <div class="cv-field"><label>标题</label><input type="text" id="cvNodeTitleInput" maxlength="120" value="${esc(n.title || "")}" ${ro ? "disabled" : ""}></div>
+    <div class="cv-field"><label>能力</label><select id="cvNodeCapInput" ${ro ? "disabled" : ""}>${capOpts}</select><div class="hint" id="cvNodeCapHint">${capHint}</div></div>
+    <div class="cv-insp-sec">参数</div>
+    ${paramHtml || `<div class="cv-empty" style="padding:6px 2px;text-align:left">该能力没有可配置参数。</div>`}
+    ${ro ? `<div class="hint" style="color:var(--warn);font-size:10.5px">历史版本只读：回到当前版本后才能修改。</div>` : `<div class="cv-insp-actions"><button type="button" class="btn primary sm" data-cvi-act="save-node">保存修改</button><span style="font-size:10.5px;color:var(--faint);align-self:center">保存即生成新版本并标脏下游</span></div>`}
+    <div class="cv-insp-sec">连线（输入端口）</div>
+    ${edgeHtml || `<div class="cv-empty" style="padding:6px 2px;text-align:left">该能力没有输入端口。</div>`}
+    <div class="cv-insp-sec">产物</div>
+    ${pv}
+    <div class="cv-insp-sec">运行</div>
+    ${!valOk ? `<div class="hint" style="color:var(--bad);font-size:10.5px;margin-bottom:5px">校验存在错误，修正后才能运行（见「校验」页签）。</div>` : ""}
+    <div class="cv-insp-actions">
+      <button type="button" class="btn sm" data-cvi-act="run-node" ${runDis} title="只运行此节点（未变化则命中缓存，不产生调用）">运行此节点</button>
+      <button type="button" class="btn sm" data-cvi-act="run-node-down" ${runDis} title="运行此节点及其所有下游（干净的节点走缓存）">含下游</button>
+      <button type="button" class="btn sm" data-cvi-act="force-node" ${runDis} title="无视缓存强制重新调用（可能产生费用）">强制重跑</button>
+    </div>
+    <div class="cv-insp-actions" style="margin-top:12px">
+      <button type="button" class="btn sm danger" data-cvi-act="del-node" ${(ro || running) ? "disabled" : ""}>删除节点</button>
+    </div>`;
+}
+function cvNodePreviewHtml(n, g, st, ports) {
+  const last = st.last;
+  if (!last) return `<div class="cv-empty" style="padding:6px 2px;text-align:left">尚无产物。保存修改后点「运行」；组参数（$group.*）请点画布上的节点组编辑。</div>`;
+  if (last.status === "error" || last.status === "blocked") {
+    return `<div class="cv-find ${last.status === "error" ? "error" : "warn"}"><span class="ft">${last.status === "error" ? "失败" : "阻断"}</span><div>${esc(last.error || "未成功")}<div class="frule">${esc(shortTime(last.finished_at || last.started_at))}</div></div></div>`;
+  }
+  const aids = last.asset_ids || [];
+  if (!aids.length) return `<div class="cv-empty" style="padding:6px 2px;text-align:left">最近一次运行没有素材产物。</div>`;
+  const ot = cvTypeClass((ports.outputs[0] && ports.outputs[0].type) || "any");
+  const aid = aids[0];
+  const url = `/api/assets/${encodeURIComponent(aid)}/raw`;
+  let vis = "";
+  if (ot === "image") vis = `<img src="${url}" alt="产物预览">`;
+  else if (ot === "video") vis = `<video controls preload="metadata" src="${url}"></video>`;
+  else if (ot === "audio") vis = `<audio controls src="${url}"></audio>`;
+  else vis = `<div class="txt">产物素材 <b>${esc(aid)}</b><br><a href="${url}" target="_blank" rel="noopener">打开 / 查看内容</a></div>`;
+  const usage = last.usage || {};
+  let um = "";
+  if (last.cache_hit || usage.cached) um = "缓存命中";
+  else {
+    const bits = [];
+    if (usage.calls) bits.push("调用 " + usage.calls);
+    if (usage.tokens) bits.push("token " + compact(usage.tokens));
+    if (usage.duration_ms) bits.push((usage.duration_ms / 1000).toFixed(1) + "s");
+    um = bits.join(" · ") || "完成";
+  }
+  return `<div class="cv-pv"><div class="cv-pv-vis">${vis}</div>
+    <div class="cv-pv-meta"><span>${esc(um)}</span><span>·</span><span>${esc(shortTime(last.finished_at || last.started_at))}</span><span class="spacer"></span><a href="${url}" target="_blank" rel="noopener">新窗口打开</a></div></div>
+    ${aids.length > 1 ? `<div class="hint" style="font-size:10.5px;color:var(--faint);margin-top:3px">另有 ${aids.length - 1} 个产物：${aids.slice(1).map(a => `<a href="/api/assets/${encodeURIComponent(a)}/raw" target="_blank" rel="noopener">${esc(a)}</a>`).join("、")}</div>` : ""}`;
+}
+function cvInspEdgeHtml(g) {
+  const e = (g.edges || []).find(x => x.id === cv.selEdge);
+  if (!e) return "";
+  const src = (g.nodes || []).find(x => x.id === e.from[0]);
+  const dst = (g.nodes || []).find(x => x.id === e.to[0]);
+  const ro = cvReadOnly();
+  return `<div class="cv-kicker">选中连线</div>
+    <div class="cv-h"><h3>${esc(src ? (src.title || src.id) : e.from[0])} → ${esc(dst ? (dst.title || dst.id) : e.to[0])}</h3></div>
+    <div class="cv-cap">${esc(e.id)} · ${esc(e.from[0])}.${esc(e.from[1])} → ${esc(e.to[0])}.${esc(e.to[1])}${e.slot != null ? " · slot " + esc(e.slot) : ""}</div>
+    <div class="cv-insp-sec">说明</div>
+    <div class="cv-desc">连线表示数据依赖：上游节点的输出素材会成为下游输入端口的值，并计入内容哈希（上游素材内容变了，下游必然重跑）。对有序端口（如成片合成的视频槽位），顺序由 slot 决定。</div>
+    <div class="cv-insp-actions">
+      <button type="button" class="btn sm" data-cvi-act="goto-node" data-nid="${esc(e.from[0])}">选中上游</button>
+      <button type="button" class="btn sm" data-cvi-act="goto-node" data-nid="${esc(e.to[0])}">选中下游</button>
+    </div>
+    <div class="cv-insp-actions" style="margin-top:12px">
+      <button type="button" class="btn sm danger" data-cvi-act="del-edge" data-edge="${esc(e.id)}" ${ro ? "disabled" : ""}>删除连线</button>
+    </div>`;
+}
+function cvInspGroupHtml(gr, g) {
+  const ro = cvReadOnly();
+  const params = gr.params || {};
+  const keys = Object.keys(params);
+  const fields = keys.map(k => {
+    const v = params[k];
+    const kind = typeof v === "number" ? "number" : typeof v === "boolean" ? "bool" : "str";
+    let ctl;
+    if (kind === "bool") ctl = `<select data-cv-gparam="${esc(k)}" data-cv-kind="bool" ${ro ? "disabled" : ""}><option value="false"${v === false ? " selected" : ""}>false</option><option value="true"${v === true ? " selected" : ""}>true</option></select>`;
+    else ctl = `<input type="${kind === "number" ? "number" : "text"}"${kind === "number" ? ' step="any"' : ""} data-cv-gparam="${esc(k)}" data-cv-kind="${kind}" value="${esc(v)}" ${ro ? "disabled" : ""}>`;
+    return `<div class="cv-field"><label>${esc(k)}</label>${ctl}</div>`;
+  }).join("");
+  const members = (g.nodes || []).filter(n => n.group === gr.id);
+  return `<div class="cv-kicker">选中节点组</div>
+    <div class="cv-h"><h3>${esc(gr.title || gr.id)}</h3></div>
+    <div class="cv-cap">${esc(gr.id)} · ${members.length} 个节点${gr.parent ? " · 上级组 " + esc(gr.parent) : ""}</div>
+    <div class="cv-insp-sec">组</div>
+    <div class="cv-field"><label>组标题</label><input type="text" id="cvGroupTitleInput" maxlength="120" value="${esc(gr.title || "")}" ${ro ? "disabled" : ""}></div>
+    <div class="cv-insp-sec">组参数（节点里用 <span style="font-family:ui-monospace,Consolas,monospace;color:var(--pat)">$group.名字</span> 引用）</div>
+    ${fields || `<div class="cv-empty" style="padding:6px 2px;text-align:left">这个组还没有组级参数。</div>`}
+    <div class="cv-field"><label>新增组参数</label>
+      <div style="display:flex;gap:5px"><input type="text" id="cvGroupNewKey" placeholder="参数名，如 motion" ${ro ? "disabled" : ""}><input type="text" id="cvGroupNewVal" placeholder="值" ${ro ? "disabled" : ""}></div>
+      <div class="hint">修改组参数只会让引用了该参数的节点（及其下游）重跑，组内其他节点走缓存；值留空保存表示删除该参数。</div>
+    </div>
+    ${ro ? "" : `<div class="cv-insp-actions"><button type="button" class="btn primary sm" data-cvi-act="save-group">保存组</button></div>`}
+    <div class="cv-insp-sec">成员节点</div>
+    ${members.map(n => `<button type="button" class="cv-edge-row" style="width:100%;text-align:left" data-cvi-act="goto-node" data-nid="${esc(n.id)}"><span class="en">${esc(n.title || n.id)}</span><span class="slot">${esc(n.id)}</span></button>`).join("") || `<div class="cv-empty" style="padding:6px 2px;text-align:left">组内没有节点。</div>`}
+    ${ro ? "" : `<div class="cv-insp-actions" style="margin-top:12px"><button type="button" class="btn sm danger" data-cvi-act="del-group">解散节点组</button></div>`}`;
+}
+function cvInspCheckHtml() {
+  const val = cv.data.validation || {};
+  const f = val.findings || [];
+  const ctr = val.contract;
+  const rules = val.rule_snapshot || [];
+  const errors = f.filter(x => x.level === "error");
+  const warns = f.filter(x => x.level === "warn");
+  const others = f.filter(x => x.level !== "error" && x.level !== "warn");
+  let scopeTxt;
+  if (ctr) scopeTxt = `契约 <b>${esc(ctr.name || ctr.id)}</b> v${esc(ctr.version || 1)}`;
+  else if (cv.data.canvas.contract_id) scopeTxt = `契约 <b>${esc(cv.data.canvas.contract_id)}</b>`;
+  else scopeTxt = "未指定契约（仅内核结构检查）";
+  let html = `<div class="cv-kicker">校验</div><div class="cv-h"><h3>${errors.length ? errors.length + " 个错误" : (warns.length ? warns.length + " 条提示 · 无错误" : "校验通过")}</h3></div>
+    <div class="cv-cap">${scopeTxt}</div>`;
+  const findRow = x => {
+    const lv = x.level === "error" ? "error" : x.level === "warn" ? "warn" : "info";
+    const ft = x.level === "error" ? "错误" : x.level === "warn" ? "提示" : "信息";
+    const locNode = x.node, locEdge = !x.node && x.edge ? x.edge : "";
+    const tag = locNode ? `<button type="button" class="cv-find ${lv}" data-cv-find-node="${esc(locNode)}">` : (locEdge ? `<button type="button" class="cv-find ${lv}" data-cv-find-edge="${esc(locEdge)}">` : `<div class="cv-find ${lv}">`);
+    const end = (locNode || locEdge) ? "</button>" : "</div>";
+    return `${tag}<span class="ft">${ft}</span><div>${esc(x.message)}<div class="frule">${esc(x.code || "")}${x.rule ? " · 规则 " + esc(x.rule) : " · 内核结构检查"}${(locNode || locEdge) ? " · 点击定位" : ""}</div></div>${end}`;
+  };
+  html += errors.map(findRow).join("") + warns.map(findRow).join("") + others.map(findRow).join("");
+  if (!errors.length) {
+    html += `<div class="cv-find ok"><span class="ft">通过</span><div>结构检查${ctr ? `与契约「${esc(ctr.name || ctr.id)}」规则` : ""}无错误${warns.length ? `；${warns.length} 条提示不阻断运行` : ""}<div class="frule">${rules.length ? "生效规则 " + rules.length + " 条 · " + rules.slice(0, 8).map(r => esc(r.id)).join("、") + (rules.length > 8 ? "…" : "") : "内核结构检查 · 不可关闭"}</div></div></div>`;
+  } else {
+    html += `<div class="hint" style="font-size:11px;color:var(--sub);margin-top:8px;line-height:1.6">错误会阻断运行；点带定位的条目可跳到对应节点或连线。提示（warn）不阻断运行，点击运行时二次确认「仍然运行」。</div>`;
+  }
+  return html;
+}
+function cvInspVersionsHtml() {
+  const c = cv.data.canvas;
+  const cur = c.current_version, viewing = c.version;
+  let html = `<div class="cv-kicker">版本（修改快照 · 回滚生成新版本）</div>`;
+  if (!cv.versions.length) html += `<div class="cv-empty" style="padding:8px 2px">加载中…</div>`;
+  html += cv.versions.map(v => {
+    const cls = v.version === cur ? " cur" : (v.version === viewing && viewing !== cur ? " viewing" : "");
+    const tags = [];
+    if (v.version === cur) tags.push(`<span class="cv-tag me">当前</span>`);
+    if (v.label) tags.push(`<span class="cv-tag">${esc(v.label)}</span>`);
+    const acts = [];
+    acts.push(`<button type="button" class="cv-mini" data-cvi-act="view-ver" data-ver="${v.version}" title="只读查看该版本">看</button>`);
+    if (v.version !== cur) acts.push(`<button type="button" class="cv-mini" data-cvi-act="rollback" data-ver="${v.version}" title="回滚：以该版本内容生成新版本">↺</button>`);
+    acts.push(`<button type="button" class="cv-mini" data-cvi-act="label" data-ver="${v.version}" data-label="${esc(v.label || "")}" title="设置版本标签">标</button>`);
+    return `<div class="cv-ver${cls}">
+      <span class="vv">v${v.version}</span>
+      <div class="vm"><div>${tags.join(" ")} <span style="font-size:10.5px;color:var(--faint)">${esc(cvSourceLabel(v.source))}</span></div>
+        ${v.note ? `<div class="vn">${esc(v.note)}</div>` : ""}
+        <div class="vt">${esc(shortTime(v.created_at))}</div></div>
+      <div class="va">${acts.join("")}</div>
+    </div>`;
+  }).join("");
+  html += `<div class="cv-insp-sec" style="margin-top:16px">最近运行</div>`;
+  if (!cv.runs.length) html += `<div class="cv-empty" style="padding:8px 2px">还没有运行记录。</div>`;
+  else html += cv.runs.map(r => {
+    const stc = r.status === "done" ? "ok" : r.status === "running" ? "warn" : "bad";
+    const bg = stc === "ok" ? "var(--ok-bg)" : stc === "warn" ? "var(--warn-bg)" : "var(--bad-bg)";
+    const fg = stc === "ok" ? "var(--ok)" : stc === "warn" ? "var(--warn)" : "var(--bad)";
+    return `<button type="button" class="cv-find" data-cvi-act="open-run" data-run="${esc(r.run_id)}" style="width:100%;text-align:left">
+      <span class="ft" style="background:${bg};color:${fg}">${esc(cvRunStatusLabel(r.status))}</span>
+      <div>完成 ${r.done}/${r.total} · 缓存 ${r.cached} · 新调用 ${r.calls}${r.tokens ? " · token " + compact(r.tokens) : ""}${r.errors ? " · 失败 " + r.errors : ""}${r.blocked ? " · 阻断 " + r.blocked : ""}
+      <div class="frule">${esc(shortTime(r.started_at))} · ${esc(r.scope || "")}${r.version ? " · v" + esc(r.version) : ""} · ${esc(r.run_id || "")}</div></div>
+    </button>`;
+  }).join("");
+  html += `<div class="cv-insp-sec" style="margin-top:16px">画布</div>
+    <div class="cv-insp-actions"><button type="button" class="btn sm danger" data-cvi-act="del-canvas">删除画布</button></div>`;
+  return html;
+}
+
+/* ---- data loading ---- */
+async function cvLoadList() {
+  const r = await getJSON("/api/canvases");
+  if (r.ok) cv.list = r.data.canvases || [];
+}
+async function cvLoadLibrary(force) {
+  if (cv.libraryLoaded && !force) return;
+  const [rt, rc, rl] = await Promise.all([getJSON("/api/templates"), getJSON("/api/contracts"), getJSON("/api/canvases")]);
+  if (rt.ok) cv.templates = rt.data.templates || [];
+  if (rc.ok) cv.contracts = rc.data.contracts || [];
+  if (rl.ok) cv.list = rl.data.canvases || [];
+  cv.libraryLoaded = true;
+}
+async function loadCvMeta(id) {
+  const [rv, rr] = await Promise.all([
+    getJSON(`/api/canvases/${encodeURIComponent(id)}/versions`),
+    getJSON(`/api/canvases/${encodeURIComponent(id)}/runs`)
+  ]);
+  if (cv.id !== id) return;
+  if (rv.ok) cv.versions = rv.data.versions || [];
+  if (rr.ok) cv.runs = rr.data.runs || [];
+  if (cv.inspTab === "versions") cvRenderInsp();
+  cvRenderRunbar();
+}
+function cvPickCanvas(d) {
+  const keys = ["id", "owner_id", "title", "contract_id", "contract_version", "template_id", "template_version", "graph", "version", "current_version", "created_at", "updated_at"];
+  const c = {};
+  keys.forEach(k => { if (d[k] !== undefined) c[k] = d[k]; });
+  return c;
+}
+async function cvLoadCanvas(id, opts) {
+  opts = opts || {};
+  const seq = ++cv.loadSeq;
+  cvPollStop();
+  const q = opts.version ? `?version=${encodeURIComponent(opts.version)}` : "";
+  const r = await getJSON(`/api/canvases/${encodeURIComponent(id)}${q}`);
+  if (seq !== cv.loadSeq) return false;
+  if (!r.ok) {
+    if (r.status === 404) {
+      cvToast("画布不存在或无权访问", true);
+      if (cv.id === id) { cv.id = ""; cv.data = null; cvRenderAll(); }
+    } else cvToast((r.data && r.data.error) || "加载画布失败", true);
+    return false;
+  }
+  const sameCanvas = cv.id === id && !opts.version;
+  cv.id = id;
+  cv.viewing = opts.version || 0;
+  cv.data = { canvas: r.data.canvas, validation: r.data.validation, state: r.data.state };
+  cv.run = null;
+  cv.runDetail = null;
+  cv.busy = false;
+  cv.versions = [];
+  cv.runs = [];
+  if (!sameCanvas) { cv.selNode = ""; cv.selEdge = ""; cv.selGroup = ""; }
+  if (!opts.version) cv.inspTab = (cv.selNode || cv.selEdge || cv.selGroup) ? "node" : cv.inspTab;
+  const g = cv.data.canvas.graph || { nodes: [], edges: [], groups: [] };
+  if (cv.selNode && !(g.nodes || []).some(n => n.id === cv.selNode)) cv.selNode = "";
+  if (cv.selEdge && !(g.edges || []).some(e => e.id === cv.selEdge)) cv.selEdge = "";
+  if (cv.selGroup && !(g.groups || []).some(x => x.id === cv.selGroup)) cv.selGroup = "";
+  if (state.view === "canvas") {
+    try { history.replaceState(null, "", "#canvas/" + id + (opts.version ? "" : "")); } catch (e) {}
+  }
+  cvRenderAll();
+  loadCvMeta(id);
+  return true;
+}
+async function cvApply(ops, note, silent) {
+  if (!cv.data) return false;
+  if (cvReadOnly()) { cv.lastErr = "历史版本只读，请先回到当前版本"; if (!silent) cvToast(cv.lastErr, true); return false; }
+  const seq = ++cv.loadSeq;
+  const r = await postJSON(`/api/canvases/${encodeURIComponent(cv.id)}/apply`, {
+    base_version: cv.data.canvas.version, ops, note: note || ""
+  });
+  if (seq !== cv.loadSeq) return false;
+  if (r.status === 409) {
+    cv.lastErr = "版本冲突：画布已被更新，已重新加载最新版本";
+    cvToast(cv.lastErr, true);
+    await cvLoadCanvas(cv.id);
+    return false;
+  }
+  if (!r.ok) {
+    cv.lastErr = (r.data && r.data.error) || ("操作失败（" + r.status + "）");
+    if (!silent) cvToast(cv.lastErr, true);
+    return false;
+  }
+  const d = r.data;
+  cv.data = {
+    canvas: cvPickCanvas(d),
+    validation: d.validation || cv.data.validation,
+    state: d.state !== undefined ? d.state : cv.data.state
+  };
+  const g = cv.data.canvas.graph || { nodes: [], edges: [], groups: [] };
+  if (cv.selNode && !(g.nodes || []).some(n => n.id === cv.selNode)) cv.selNode = "";
+  if (cv.selEdge && !(g.edges || []).some(e => e.id === cv.selEdge)) cv.selEdge = "";
+  if (cv.selGroup && !(g.groups || []).some(x => x.id === cv.selGroup)) cv.selGroup = "";
+  cvRenderAll();
+  if (!d.changed && !silent) cvToast("没有实际变化（未生成新版本）");
+  loadCvMeta(cv.id);
+  return true;
+}
+async function cvRollback(ver) {
+  if (!cv.id) return;
+  const seq = ++cv.loadSeq;
+  const r = await postJSON(`/api/canvases/${encodeURIComponent(cv.id)}/rollback`, { version: ver });
+  if (seq !== cv.loadSeq) return;
+  if (!r.ok) { cvToast((r.data && r.data.error) || "回滚失败", true); return; }
+  cv.data = { canvas: cvPickCanvas(r.data), validation: r.data.validation, state: r.data.state };
+  cv.run = null; cv.runDetail = null;
+  cvToast(`已回滚到 v${ver}（生成新版本 v${cv.data.canvas.version}）`);
+  cvRenderAll();
+  loadCvMeta(cv.id);
+}
+async function loadCvRuns(id) {
+  const r = await getJSON(`/api/canvases/${encodeURIComponent(id)}/runs`);
+  if (r.ok && cv.id === id) { cv.runs = r.data.runs || []; cvRenderRunbar(); if (cv.inspTab === "versions") cvRenderInsp(); }
+}
+
+/* ---- selection ---- */
+function cvClearSel() { cv.selNode = ""; cv.selEdge = ""; cv.selGroup = ""; }
+function cvSelectNode(nid) {
+  if (!cv.data) return;
+  if (cv.selNode === nid && !cv.selEdge && !cv.selGroup && cv.inspTab === "node") return;
+  cv.selNode = nid; cv.selEdge = ""; cv.selGroup = ""; cv.inspTab = "node";
+  cvRenderStage(); cvRenderInsp();
+}
+function cvSelectEdge(eid) {
+  if (!cv.data) return;
+  cv.selEdge = eid; cv.selNode = ""; cv.selGroup = ""; cv.inspTab = "node";
+  cvRenderStage(); cvRenderInsp();
+}
+function cvSelectGroup(gid) {
+  if (!cv.data) return;
+  cv.selGroup = gid; cv.selNode = ""; cv.selEdge = ""; cv.inspTab = "node";
+  cvRenderStage(); cvRenderInsp();
+}
+
+/* ---- run ---- */
+function cvPollStop() { if (cv.poll) { clearInterval(cv.poll); cv.poll = 0; } }
+function cvPollStart() {
+  cvPollStop();
+  if (!cv.run || cv.run.status !== "running") return;
+  cv.poll = setInterval(cvPollTick, 700);
+  cvPollTick();
+}
+async function cvPollTick() {
+  if (cv.pollBusy) return;
+  const rid = cv.run && cv.run.run_id;
+  if (!rid || !cv.id) { cvPollStop(); return; }
+  cv.pollBusy = true;
+  try {
+    const r = await getJSON(`/api/canvases/${encodeURIComponent(cv.id)}/runs/${encodeURIComponent(rid)}`);
+    if (!r.ok) {
+      if (r.status === 404) { cvPollStop(); cv.run = null; cv.runDetail = null; cvRenderAll(); }
+      return;
+    }
+    cv.runDetail = r.data;
+    cv.run = r.data.run;
+    const st = cv.run.status;
+    cvRenderTop();
+    cvRenderStage();
+    cvRenderRunbar();
+    cvUpdateInspState();
+    if (st !== "running") {
+      cvPollStop();
+      const done = cv.run.done || 0, cached = cv.run.cached || 0, calls = cv.run.calls || 0;
+      if (st === "done") cvToast(`运行完成：完成 ${done}（缓存 ${cached} · 新调用 ${calls}）`);
+      else cvToast(`运行${cvRunStatusLabel(st)}：完成 ${done} · 失败 ${cv.run.errors || 0} · 阻断 ${cv.run.blocked || 0}`, true);
+      cv.runDetail = null;
+      await cvLoadCanvas(cv.id, { keepState: true });
+    }
+  } finally {
+    cv.pollBusy = false;
+  }
+}
+async function cvDoRun(opts) {
+  if (!cv.data || cv.busy) return;
+  if (cvReadOnly()) { cvToast("正在查看历史版本，请先回到当前版本", true); return; }
+  const val = cv.data.validation || {};
+  if (!val.ok) { cv.inspTab = "check"; cvRenderInsp(); cvToast("校验存在错误，不能运行", true); return; }
+  const warns = (val.findings || []).filter(f => f.level === "warn").length;
+  if (warns && !opts.skipWarn) {
+    if (!confirm(`校验有 ${warns} 条提示（不阻断运行）。仍然运行？`)) return;
+  }
+  cv.busy = true;
+  cvRenderTop();
+  let r;
+  try {
+    r = await postJSON(`/api/canvases/${encodeURIComponent(cv.id)}/run`, opts.body || {});
+  } finally {
+    cv.busy = false;
+    cvRenderTop();
+  }
+  if (!r.ok) {
+    if (r.data && r.data.need_key) {
+      cvToast((r.data.error || "尚未配置 API Key") + "。请到「配置」页添加", true);
+      return;
+    }
+    if (r.data && r.data.validation) { cv.data.validation = r.data.validation; cv.inspTab = "check"; cvRenderAll(); }
+    cvToast((r.data && r.data.error) || ("启动运行失败（" + r.status + "）"), true);
+    return;
+  }
+  const run = r.data.run;
+  const plan = r.data.plan || {};
+  if (!(plan.targets || []).length && !(run.targets || []).length) {
+    cvToast("没有需要运行的节点");
+  }
+  cv.run = run;
+  cv.runDetail = { run: run, nodes: [] };
+  cvPollStart();
+  cvRenderAll();
+}
+async function cvRunMain() {
+  if (!cv.data) return;
+  if (cv.run && cv.run.status === "running") return;
+  const st = cv.data.state || {};
+  const dirty = (st.dirty || []).length;
+  if (dirty > 0) { await cvDoRun({ body: { scope: "dirty" } }); return; }
+  if (!confirm("当前没有待重跑节点。要强制重跑全部节点吗？（无视缓存重新调用，可能产生费用）")) return;
+  await cvDoRun({ body: { scope: "all", force: true }, skipWarn: true });
+}
+async function cvShowRun(runId) {
+  if (!cv.id || !runId) return;
+  const dlg = $("#cvRunDlg");
+  $("#cvRunDlgMeta").textContent = "加载中…";
+  $("#cvRunDlgBody").innerHTML = "";
+  if (!dlg.open) dlg.showModal();
+  const r = await getJSON(`/api/canvases/${encodeURIComponent(cv.id)}/runs/${encodeURIComponent(runId)}`);
+  if (!r.ok) { $("#cvRunDlgMeta").textContent = (r.data && r.data.error) || "加载失败"; return; }
+  const run = r.data.run, nodes = r.data.nodes || [];
+  $("#cvRunDlgMeta").textContent = `${run.run_id} · ${cvRunStatusLabel(run.status)} · 范围 ${run.scope || ""} · v${run.version || ""} · ${shortTime(run.started_at)}`;
+  const g = cv.data && cv.data.canvas.graph;
+  const titleOf = id => { const n = g && (g.nodes || []).find(x => x.id === id); return n ? (n.title || n.id) : id; };
+  let html = `<div class="cv-desc" style="margin-bottom:10px">完成 <b>${run.done}</b>/${run.total} · 缓存命中 <b>${run.cached}</b> · 新调用 <b>${run.calls}</b> · token <b>${compact(run.tokens || 0)}</b>${run.errors ? " · 失败 <b>" + run.errors + "</b>" : ""}${run.blocked ? " · 阻断 <b>" + run.blocked + "</b>" : ""}${run.error ? `<div class="err" style="margin-top:4px">${esc(run.error)}</div>` : ""}</div>`;
+  if (!nodes.length) html += `<div class="cv-empty">这次运行还没有节点记录（可能仍在运行或没有目标节点）。</div>`;
+  for (const n of nodes) {
+    const lv = n.status === "done" ? "ok" : n.status === "error" ? "error" : "warn";
+    const label = n.status === "done" ? (n.cache_hit ? "缓存命中" : "完成") : n.status === "error" ? "失败" : n.status === "blocked" ? "阻断" : cvRunStatusLabel(n.status);
+    const usage = n.usage || {};
+    const bits = [];
+    if (n.status === "done") {
+      if (n.cache_hit) bits.push("0 次调用");
+      else {
+        bits.push("调用 1");
+        if (usage.tokens) bits.push("token " + usage.tokens);
+        if (usage.duration_ms) bits.push((usage.duration_ms / 1000).toFixed(1) + "s");
+      }
+    }
+    bits.push(shortTime(n.finished_at || n.started_at));
+    const aid = (n.asset_ids || [])[0];
+    const raw = aid ? `/api/assets/${encodeURIComponent(aid)}/raw` : "";
+    html += `<div class="cv-find ${lv}"><span class="ft">${esc(label)}</span><div><b>${esc(titleOf(n.node_id))}</b> <span class="mono" style="color:var(--faint);font-size:10.5px">${esc(n.node_id)}</span>
+      <div class="frule">${esc(bits.filter(Boolean).join(" · "))}</div>
+      ${n.error ? `<div class="err" style="margin-top:3px;white-space:pre-wrap;word-break:break-word">${esc(n.error)}</div>` : ""}
+      ${raw ? `<div style="margin-top:4px;font-size:11px"><a href="${raw}" target="_blank" rel="noopener">打开产物 ${esc(aid)}</a></div>` : ""}
+    </div></div>`;
+  }
+  $("#cvRunDlgBody").innerHTML = html;
+}
+
+/* ---- edits ---- */
+function cvCollectParams() {
+  const out = {};
+  document.querySelectorAll("#cvInspBody [data-cv-param]").forEach(el => {
+    const k = el.dataset.cvParam, kind = el.dataset.cvKind;
+    const raw = el.value;
+    if (raw === "" || raw == null) return;
+    if (kind === "number") {
+      const v = Number(raw);
+      if (!Number.isFinite(v)) throw new Error(`参数 ${k} 须为数字`);
+      out[k] = v;
+    } else if (kind === "bool") out[k] = raw === "true";
+    else if (kind === "json") {
+      try { out[k] = JSON.parse(raw); } catch (e) { throw new Error(`参数 ${k} 不是合法 JSON`); }
+    } else out[k] = raw;
+  });
+  return out;
+}
+async function cvSaveNode() {
+  if (!cv.data || cvReadOnly() || !cv.selNode) return;
+  const n = (cv.data.canvas.graph.nodes || []).find(x => x.id === cv.selNode);
+  if (!n) return;
+  let params;
+  try { params = cvCollectParams(); } catch (err) { cvToast(err.message, true); return; }
+  const titleEl = $("#cvNodeTitleInput"), capEl = $("#cvNodeCapInput");
+  const title = titleEl ? titleEl.value.trim() : (n.title || "");
+  const cap = capEl ? capEl.value : n.capability;
+  const upd = { op: "update_node", id: n.id, params: params };
+  let changed = !cvSameJson(params, n.params || {});
+  if (title !== (n.title || "")) { upd.title = title; changed = true; }
+  if (cap !== n.capability) { upd.capability = cap; changed = true; }
+  if (!changed) { cvToast("没有修改"); return; }
+  await cvApply([upd], "编辑节点 " + n.id);
+}
+async function cvSaveGroup() {
+  if (!cv.data || cvReadOnly() || !cv.selGroup) return;
+  const gr = (cv.data.canvas.graph.groups || []).find(x => x.id === cv.selGroup);
+  if (!gr) return;
+  const params = {};
+  document.querySelectorAll("#cvInspBody [data-cv-gparam]").forEach(el => {
+    const k = el.dataset.cvGparam, kind = el.dataset.cvKind;
+    const raw = el.value;
+    if (raw === "" || raw == null) return;
+    if (kind === "number") {
+      const v = Number(raw);
+      if (!Number.isFinite(v)) { cvToast(`组参数 ${k} 须为数字`, true); return; }
+      params[k] = v;
+    } else if (kind === "bool") params[k] = raw === "true";
+    else params[k] = raw;
+  });
+  const nkEl = $("#cvGroupNewKey"), nvEl = $("#cvGroupNewVal");
+  if (nkEl && nkEl.value.trim()) {
+    const k = nkEl.value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) { cvToast("组参数名须为字母、数字、下划线，且不以数字开头", true); return; }
+    let v = nvEl ? nvEl.value : "";
+    if (/^-?\d+(\.\d+)?$/.test(String(v).trim())) v = Number(v);
+    params[k] = v;
+  }
+  const titleEl = $("#cvGroupTitleInput");
+  const title = titleEl ? titleEl.value.trim() : (gr.title || "");
+  const op = { op: "set_group", id: gr.id, title: title, params: params };
+  const changed = !cvSameJson(params, gr.params || {}) || title !== (gr.title || "");
+  if (!changed) { cvToast("没有修改"); return; }
+  await cvApply([op], "编辑节点组 " + gr.id);
+}
+async function cvResetLayout() {
+  if (!cv.data || cvReadOnly()) return;
+  const nodes = (cv.data.canvas.graph.nodes || []).filter(n => n.pos);
+  if (!nodes.length) { cvToast("当前已是自动布局"); return; }
+  await cvApply(nodes.map(n => ({ op: "update_node", id: n.id, pos: null })), "恢复自动布局");
+}
+async function cvNewEmpty() {
+  const r = await postJSON("/api/canvases", { title: "未命名画布" });
+  if (!r.ok) { cvToast((r.data && r.data.error) || "新建失败", true); return; }
+  await cvLoadList();
+  await cvLoadCanvas(r.data.canvas.id);
+  cvToast("已新建空画布");
+}
+async function cvReorderPort(nodeId, port, edgeIds) {
+  if (!edgeIds || edgeIds.length < 2) return;
+  await cvApply([{ op: "reorder_port", node: nodeId, port: port, edge_ids: edgeIds }], `调整槽位顺序 ${nodeId}.${port}`);
+}
+
+/* ---- dialogs ---- */
+async function cvOpenTplDlg(tplId) {
+  const r = await getJSON(`/api/templates/${encodeURIComponent(tplId)}`);
+  if (!r.ok) { cvToast("模板不存在或无权访问", true); return; }
+  const tpl = r.data.template;
+  cv.tplDlg = tpl;
+  $("#cvTplDlgTitle").textContent = tpl.kind === "full" ? "从整片模板新建画布" : "从镜头子图新建画布";
+  const scopeTxt = tpl.scope === "official" ? "官方" : tpl.scope === "team" ? "团队" : "个人";
+  $("#cvTplDlgMeta").textContent = `${scopeTxt} · v${tpl.version} · ${((tpl.graph && tpl.graph.nodes) || []).length} 个节点`;
+  $("#cvTplTitleInput").value = tpl.name || "";
+  const schema = tpl.params_schema || [];
+  $("#cvTplFields").innerHTML = schema.length ? schema.map(p => cvTplFieldHtml(p)).join("") : `<div class="cfg-hint">该模板没有可填参数，直接创建即可。</div>`;
+  const cs = $("#cvTplContract");
+  cs.innerHTML = `<option value="">不指定契约</option>` + cv.contracts.map(c => `<option value="${esc(c.id)}">${esc(c.name || c.id)} v${esc(c.version)}</option>`).join("");
+  cs.value = "";
+  $("#cvTplHint").textContent = tpl.description || "";
+  $("#cvTplErr").textContent = "";
+  $("#cvTplVerInfo").textContent = "模板 " + tpl.id;
+  $("#cvTplDlg").showModal();
+}
+function cvTplFieldHtml(p) {
+  const name = p.name || "";
+  const type = p.type || "text";
+  const req = !!p.required;
+  const def = p.default;
+  const val = def !== undefined && def !== null ? def : "";
+  let ctl;
+  if (Array.isArray(p.enum) && p.enum.length) {
+    ctl = `<select data-tpl-param="${esc(name)}" data-tpl-type="str">${p.enum.map(x => `<option value="${esc(x)}"${String(x) === String(val) ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+  } else if (type === "number" || type === "integer") {
+    ctl = `<input type="number" step="any" data-tpl-param="${esc(name)}" data-tpl-type="number" value="${esc(val)}">`;
+  } else if (type === "bool" || type === "boolean") {
+    ctl = `<select data-tpl-param="${esc(name)}" data-tpl-type="bool"><option value="false"${val === false ? " selected" : ""}>false</option><option value="true"${val === true ? " selected" : ""}>true</option></select>`;
+  } else if (type === "asset") {
+    ctl = `<input type="text" data-tpl-param="${esc(name)}" data-tpl-type="str" value="${esc(val)}" placeholder="素材 ID（a_ 开头；留空则不绑定）" spellcheck="false">`;
+  } else {
+    const longText = type === "text" && (/prompt|text|desc|narration|script|content/i.test(name) || (typeof val === "string" && val.length > 48) || /prompt|旁白|文本|提示/i.test(p.description || ""));
+    if (longText) ctl = `<textarea data-tpl-param="${esc(name)}" data-tpl-type="str" rows="3">${esc(val)}</textarea>`;
+    else ctl = `<input type="text" data-tpl-param="${esc(name)}" data-tpl-type="str" value="${esc(val)}" spellcheck="false">`;
+  }
+  return `<div class="cv-field"><label>${esc(name)}${req ? ' <span class="req">*</span>' : ""} <span style="font-weight:400;color:var(--faint)">${esc(type)}</span></label>${ctl}${p.description ? `<div class="hint">${esc(p.description)}</div>` : ""}</div>`;
+}
+function cvOpenSaveTpl() {
+  if (!cv.data) return;
+  if (cvReadOnly()) { cvToast("正在查看历史版本，请先回到当前版本再存为模板", true); return; }
+  const c = cv.data.canvas, g = c.graph || { nodes: [], edges: [], groups: [] };
+  const items = [];
+  (g.nodes || []).forEach(n => {
+    Object.keys(n.params || {}).forEach(k => {
+      const v = n.params[k];
+      if (typeof v === "string" && (v === "" || v[0] === "$" || v.indexOf("a_") === 0)) return;
+      if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") return;
+      if (typeof v === "string" && v.length > 500) return;
+      items.push({ node: n.id, param: k, value: v, ntitle: n.title || n.id });
+    });
+  });
+  $("#cvSaveTplMeta").textContent = `${c.title || c.id} · v${c.version}`;
+  $("#cvSaveTplName").value = (c.title || "我的模板").slice(0, 80);
+  $("#cvSaveTplKind").value = "full";
+  $("#cvSaveTplDesc").value = "";
+  $("#cvSaveTplErr").textContent = "";
+  $("#cvSaveTplHint").textContent = "被勾选的参数会变成模板参数（默认值 = 当前值），实例化时可重新填写；引用 $group / $param 的值不在此列，素材参数（a_ 开头）会自动剥离为占位符。";
+  $("#cvSaveTplPromote").innerHTML = items.length ? items.map(it => `
+    <label class="cv-promote"><input type="checkbox" data-promote-node="${esc(it.node)}" data-promote-param="${esc(it.param)}">
+      <span><span class="pn">${esc(it.ntitle)} · ${esc(it.param)}</span> <span class="pv">${esc(typeof it.value === "string" ? it.value : JSON.stringify(it.value))}</span></span></label>`).join("") : `<div class="cfg-hint">没有可提升的字面量参数。</div>`;
+  $("#cvSaveTplDlg").showModal();
+}
+function cvOpenNodeDlg() {
+  if (!cv.data) return;
+  if (cvReadOnly()) { cvToast("正在查看历史版本，请先回到当前版本", true); return; }
+  const g = cv.data.canvas.graph || { nodes: [], edges: [], groups: [] };
+  const caps = cvComponentCaps().filter(c => c.status === "active");
+  if (!caps.length) { cvToast("没有可用的组件能力；请先到资产中心注册组件", true); return; }
+  const used = new Set();
+  (g.nodes || []).forEach(n => { const m = /^n(\d+)$/.exec(n.id); if (m) used.add(Number(m[1])); });
+  let i = 1;
+  while (used.has(i)) i++;
+  $("#cvNodeId").value = "n" + i;
+  $("#cvNodeTitle").value = "";
+  $("#cvNodeCap").innerHTML = caps.map(c => `<option value="${esc(c.name)}">${esc(c.name)}${c.summary ? " — " + esc(String(c.summary).slice(0, 44)) : ""}</option>`).join("");
+  $("#cvNodeGroup").innerHTML = `<option value="">无</option>` + (g.groups || []).map(gr => `<option value="${esc(gr.id)}">${esc(gr.title || gr.id)}（${esc(gr.id)}）</option>`).join("");
+  $("#cvNodeParams").value = "";
+  $("#cvNodeErr").textContent = "";
+  cvNodePortsHint();
+  $("#cvNodeDlg").showModal();
+}
+function cvNodePortsHint() {
+  const cap = cvCap($("#cvNodeCap").value);
+  const p = (cap && cap.ports) ? cap.ports : { inputs: [], outputs: [] };
+  const fi = x => `${x.name}(${x.type || "any"}${x.required ? "，必填" : ""}${x.ordered ? "，有序" : ""})`;
+  $("#cvNodePortsHint").textContent = `输入端口：${(p.inputs || []).map(fi).join("、") || "无"} ｜ 输出端口：${(p.outputs || []).map(fi).join("、") || "无"}`;
+  const req = (p.inputs || []).filter(x => x.required).map(x => x.name);
+  $("#cvNodeParams").placeholder = req.length ? JSON.stringify(Object.fromEntries(req.map(n => [n, ""]))) : "{}";
+}
+function cvOpenContractDlg() {
+  if (!cv.data) return;
+  if (cvReadOnly()) { cvToast("正在查看历史版本，请先回到当前版本", true); return; }
+  const sel = $("#cvContractSel");
+  sel.innerHTML = `<option value="">不指定契约（仅内核结构检查）</option>` + cv.contracts.map(c => `<option value="${esc(c.id)}">${esc(c.name || c.id)} v${esc(c.version)}${c.source === "official" ? "（官方）" : ""}</option>`).join("");
+  sel.value = cv.data.canvas.contract_id || "";
+  const c = cv.contracts.find(x => x.id === sel.value);
+  $("#cvContractHint").textContent = c ? (c.description || "") : "不加载契约规则，只做内核结构检查。";
+  $("#cvContractDlg").showModal();
+}
+async function cvNewFromTpl(body) {
+  const r = await postJSON("/api/canvases", body);
+  return r;
+}
+
+/* ---- enter / navigate ---- */
+function goCanvas(id) {
+  state.view = "canvas";
+  state.selected = null;
+  state.cur = null;
+  closeRail();
+  syncViews();
+  cvEnter(typeof id === "string" ? id : "");
+  return true;
+}
+async function cvEnter(id) {
+  await cvLoadLibrary(false);
+  await loadRegistry(false);
+  if (state.view !== "canvas") return;
+  const wanted = id || cv.id || "";
+  if (wanted) {
+    if (cv.id !== wanted || !cv.data) await cvLoadCanvas(wanted);
+    else cvRenderAll();
+  } else {
+    cvPollStop();
+    cv.id = ""; cv.data = null; cv.versions = []; cv.runs = []; cv.run = null; cv.runDetail = null;
+    cvClearSel();
+    try { history.replaceState(null, "", "#canvas"); } catch (e) {}
+    cvRenderAll();
+  }
+}
+
+/* ---- events ---- */
+$("#cvSideTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-cvside]");
+  if (!b) return;
+  cv.sideTab = b.dataset.cvside;
+  cvRenderSide();
+});
+$("#cvModeSeg").addEventListener("click", e => {
+  const b = e.target.closest("[data-cvmode]");
+  if (!b) return;
+  cv.mode = b.dataset.cvmode;
+  cvRenderTop();
+  cvRenderStage();
+});
+$("#cvInspTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-cvinsp]");
+  if (!b) return;
+  cv.inspTab = b.dataset.cvinsp;
+  cvRenderInsp();
+});
+$("#cvValBtn").addEventListener("click", () => { cv.inspTab = "check"; cvRenderInsp(); });
+$("#cvTplBtn").addEventListener("click", () => cvOpenSaveTpl());
+$("#cvRunBtn").addEventListener("click", () => cvRunMain());
+$("#cvTitle").addEventListener("change", async () => {
+  if (!cv.data || cvReadOnly()) { cvRenderTop(); return; }
+  const t = $("#cvTitle").value.trim();
+  if (!t || t === (cv.data.canvas.title || "")) { cvRenderTop(); return; }
+  await cvApply([{ op: "set_title", title: t }], "修改画布标题");
+});
+$("#cvContract").addEventListener("click", () => cvOpenContractDlg());
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-cvact]");
+  if (!el || el.disabled) return;
+  const act = el.dataset.cvact;
+  if (act === "add-node") cvOpenNodeDlg();
+  else if (act === "fit-layout") cvResetLayout();
+  else if (act === "save-tpl") cvOpenSaveTpl();
+  else if (act === "new-empty") cvNewEmpty();
+  else if (act === "side-tpl") { cv.sideTab = "tpl"; cvRenderSide(); }
+  else if (act === "back-current") cvLoadCanvas(cv.id);
+  else if (act === "open-run") cvShowRun(el.dataset.run);
+});
+$("#cvTplPane").addEventListener("click", async e => {
+  const pub = e.target.closest("[data-cv-tpl-pub]");
+  if (pub) {
+    e.stopPropagation();
+    if (!confirm("把这个个人模板发布为团队模板？（团队模板不能包含命令类能力）")) return;
+    const r = await postJSON(`/api/templates/${encodeURIComponent(pub.dataset.cvTplPub)}/publish`, {});
+    if (!r.ok) { cvToast((r.data && r.data.error) || "发布失败", true); return; }
+    cvToast("已发布为团队模板");
+    await cvLoadLibrary(true);
+    cvRenderSide();
+    return;
+  }
+  const card = e.target.closest("[data-cv-tpl]");
+  if (card) cvOpenTplDlg(card.dataset.cvTpl);
+});
+$("#cvListPane").addEventListener("click", async e => {
+  const del = e.target.closest("[data-cv-del]");
+  if (del) {
+    e.stopPropagation();
+    const id = del.dataset.cvDel;
+    const c = cv.list.find(x => x.id === id);
+    if (!confirm(`删除画布「${c ? (c.title || id) : id}」？其版本与运行记录一并删除。`)) return;
+    const r = await postJSON(`/api/canvases/${encodeURIComponent(id)}/delete`, {});
+    if (!r.ok) { cvToast((r.data && r.data.error) || "删除失败", true); return; }
+    if (cv.id === id) {
+      cvPollStop();
+      cv.id = ""; cv.data = null; cv.versions = []; cv.runs = []; cv.run = null; cv.runDetail = null;
+      cvClearSel();
+      if (state.view === "canvas") { try { history.replaceState(null, "", "#canvas"); } catch (err) {} }
+    }
+    await cvLoadList();
+    cvRenderAll();
+    cvToast("画布已删除");
+    return;
+  }
+  const open = e.target.closest("[data-cv-open]");
+  if (open) cvLoadCanvas(open.dataset.cvOpen);
+});
+$("#cvCanvasWrap").addEventListener("click", e => {
+  if (!cv.data) return;
+  const hit = e.target.closest(".cv-wire-hit");
+  if (hit) { cvSelectEdge(hit.dataset.edge); return; }
+  const node = e.target.closest(".cv-node");
+  if (node) { cvSelectNode(node.dataset.nid); return; }
+  const grp = e.target.closest(".cv-group");
+  if (grp) { cvSelectGroup(grp.dataset.gid); return; }
+  if (cv.selNode || cv.selEdge || cv.selGroup) { cvClearSel(); cvRenderStage(); cvRenderInsp(); }
+});
+let cvDrag = null;
+$("#cvCanvasWrap").addEventListener("mousedown", e => {
+  if (e.button !== 0 || !cv.data || cvReadOnly() || cv.mode !== "canvas") return;
+  const node = e.target.closest(".cv-node");
+  if (!node) return;
+  if (e.target.closest("button,a,input,select,textarea")) return;
+  cvDrag = {
+    nid: node.dataset.nid, node: node,
+    sx: e.clientX, sy: e.clientY,
+    left: parseFloat(node.style.left) || 0, top: parseFloat(node.style.top) || 0,
+    moved: false, nx: 0, ny: 0
+  };
+  e.preventDefault();
+});
+document.addEventListener("mousemove", e => {
+  if (!cvDrag) return;
+  const dx = e.clientX - cvDrag.sx, dy = e.clientY - cvDrag.sy;
+  if (!cvDrag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+  cvDrag.moved = true;
+  cvDrag.nx = Math.max(8, cvDrag.left + dx);
+  cvDrag.ny = Math.max(8, cvDrag.top + dy);
+  cvDrag.node.style.left = cvDrag.nx + "px";
+  cvDrag.node.style.top = cvDrag.ny + "px";
+  cvDrawWires();
+});
+document.addEventListener("mouseup", async () => {
+  if (!cvDrag) return;
+  const d = cvDrag;
+  cvDrag = null;
+  if (!d.moved) return;
+  await cvApply([{ op: "update_node", id: d.nid, pos: { x: Math.round(d.nx), y: Math.round(d.ny) } }], "移动节点位置");
+});
+let cvTlDrag = null;
+$("#cvTimeline").addEventListener("click", async e => {
+  const nt = e.target.closest("[data-tl-node]");
+  if (nt) { cv.tlNode = nt.dataset.tlNode; cvRenderTimeline(); return; }
+  const mv = e.target.closest("[data-tl-move]");
+  if (mv) {
+    e.stopPropagation();
+    if (mv.disabled) return;
+    const lane = mv.closest(".tl-lane");
+    if (!lane) return;
+    const order = Array.from(lane.querySelectorAll(".tl-clip")).map(x => x.dataset.eid);
+    const idx = order.indexOf(mv.dataset.eid);
+    const j = idx + Number(mv.dataset.tlMove);
+    if (idx < 0 || j < 0 || j >= order.length) return;
+    order.splice(j, 0, order.splice(idx, 1)[0]);
+    await cvReorderPort(mv.dataset.node, mv.dataset.port, order);
+    return;
+  }
+  const clip = e.target.closest(".tl-clip");
+  if (clip && clip.dataset.src) cvSelectNode(clip.dataset.src);
+});
+$("#cvTimeline").addEventListener("dragstart", e => {
+  const clip = e.target.closest(".tl-clip");
+  if (!clip) return;
+  if (clip.getAttribute("draggable") !== "true") { e.preventDefault(); return; }
+  const lane = clip.closest(".tl-lane");
+  if (!lane) return;
+  cvTlDrag = { eid: clip.dataset.eid, node: lane.dataset.node, port: lane.dataset.port };
+  try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", clip.dataset.eid); } catch (err) {}
+});
+$("#cvTimeline").addEventListener("dragover", e => {
+  const clip = e.target.closest(".tl-clip");
+  if (!clip || !cvTlDrag) return;
+  const lane = clip.closest(".tl-lane");
+  if (!lane || lane.dataset.ordered !== "1" || lane.dataset.port !== cvTlDrag.port || lane.dataset.node !== cvTlDrag.node) return;
+  e.preventDefault();
+  document.querySelectorAll("#cvTimeline .tl-clip.drag-over").forEach(x => x.classList.remove("drag-over"));
+  clip.classList.add("drag-over");
+});
+$("#cvTimeline").addEventListener("dragleave", e => {
+  const clip = e.target.closest(".tl-clip");
+  if (clip) clip.classList.remove("drag-over");
+});
+$("#cvTimeline").addEventListener("drop", async e => {
+  const clip = e.target.closest(".tl-clip");
+  if (!clip || !cvTlDrag) return;
+  const lane = clip.closest(".tl-lane");
+  if (!lane || lane.dataset.ordered !== "1") return;
+  e.preventDefault();
+  document.querySelectorAll("#cvTimeline .tl-clip.drag-over").forEach(x => x.classList.remove("drag-over"));
+  const drag = cvTlDrag;
+  cvTlDrag = null;
+  if (drag.node !== lane.dataset.node || drag.port !== lane.dataset.port) return;
+  const order = Array.from(lane.querySelectorAll(".tl-clip")).map(x => x.dataset.eid);
+  const from = order.indexOf(drag.eid), to = order.indexOf(clip.dataset.eid);
+  if (from < 0 || to < 0 || from === to) return;
+  order.splice(to, 0, order.splice(from, 1)[0]);
+  await cvReorderPort(drag.node, drag.port, order);
+});
+$("#cvTimeline").addEventListener("dragend", () => {
+  cvTlDrag = null;
+  document.querySelectorAll("#cvTimeline .tl-clip.drag-over").forEach(x => x.classList.remove("drag-over"));
+});
+$("#cvInspBody").addEventListener("click", async e => {
+  if (!cv.data) return;
+  const fnode = e.target.closest("[data-cv-find-node]");
+  if (fnode) { cv.inspTab = "node"; cvSelectNode(fnode.dataset.cvFindNode); return; }
+  const fedge = e.target.closest("[data-cv-find-edge]");
+  if (fedge) { cvSelectEdge(fedge.dataset.cvFindEdge); return; }
+  const btn = e.target.closest("[data-cvi-act]");
+  if (!btn || btn.disabled) return;
+  const act = btn.dataset.cviAct;
+  const ro = cvReadOnly();
+  const g = cv.data.canvas.graph || { nodes: [], edges: [], groups: [] };
+  if (act === "save-node") { await cvSaveNode(); return; }
+  if (act === "goto-node") { cv.inspTab = "node"; cvSelectNode(btn.dataset.nid); return; }
+  if (act === "del-node") {
+    if (ro) return;
+    const n = (g.nodes || []).find(x => x.id === cv.selNode);
+    if (!n) return;
+    if (!confirm(`删除节点「${n.title || n.id}」？与它相连的连线会一起删除。`)) return;
+    cv.selNode = "";
+    await cvApply([{ op: "remove_node", id: n.id }], "删除节点 " + n.id);
+    return;
+  }
+  if (act === "del-edge") {
+    if (ro) return;
+    const eid = btn.dataset.edge;
+    if (cv.selEdge === eid) cv.selEdge = "";
+    await cvApply([{ op: "remove_edge", id: eid }], "删除连线 " + eid);
+    return;
+  }
+  if (act === "add-edge") {
+    if (ro) return;
+    const port = btn.dataset.port;
+    const sel = btn.parentElement ? btn.parentElement.querySelector("select") : null;
+    const v = sel ? sel.value : "";
+    if (!v) { cvToast("先选择来源输出端口", true); return; }
+    const parts = v.split("|");
+    const sn = parts[0], sp = parts[1];
+    const nid = cv.selNode;
+    if (!sn || !sp || !nid) return;
+    const node = (g.nodes || []).find(x => x.id === nid) || { id: nid, capability: "" };
+    const pt = cvNodePorts(node, g).inputs.find(x => x.name === port);
+    const existing = (g.edges || []).filter(x => x.to[0] === nid && x.to[1] === port);
+    const maxSlot = existing.reduce((m, x) => Math.max(m, typeof x.slot === "number" ? x.slot : -1), -1);
+    const op = { op: "add_edge", from: [sn, sp], to: [nid, port] };
+    if (pt && pt.ordered) op.slot = maxSlot + 1;
+    await cvApply([op], "添加连线");
+    return;
+  }
+  if (act === "edge-move") {
+    if (ro) return;
+    const node = btn.dataset.node, port = btn.dataset.port, eid = btn.dataset.edge, dir = Number(btn.dataset.dir);
+    const list = (g.edges || []).map((x, i) => ({ x, i })).filter(o => o.x.to[0] === node && o.x.to[1] === port)
+      .sort((a, b) => ((a.x.slot != null ? a.x.slot : 1e9 + a.i) - (b.x.slot != null ? b.x.slot : 1e9 + b.i)))
+      .map(o => o.x.id);
+    const idx = list.indexOf(eid), j = idx + dir;
+    if (idx < 0 || j < 0 || j >= list.length) return;
+    list.splice(j, 0, list.splice(idx, 1)[0]);
+    await cvApply([{ op: "reorder_port", node: node, port: port, edge_ids: list }], "调整输入顺序");
+    return;
+  }
+  if (act === "run-node") { await cvDoRun({ body: { scope: "nodes", node_ids: [cv.selNode] } }); return; }
+  if (act === "run-node-down") {
+    const ids = [cv.selNode].concat(cvDownstream(g, cv.selNode));
+    await cvDoRun({ body: { scope: "nodes", node_ids: ids } });
+    return;
+  }
+  if (act === "force-node") {
+    if (!confirm("强制重跑会无视缓存重新调用该节点，可能产生费用。继续？")) return;
+    await cvDoRun({ body: { scope: "nodes", node_ids: [cv.selNode], force_nodes: [cv.selNode] }, skipWarn: true });
+    return;
+  }
+  if (act === "save-group") { await cvSaveGroup(); return; }
+  if (act === "del-group") {
+    if (ro) return;
+    const gr = (g.groups || []).find(x => x.id === cv.selGroup);
+    if (!gr) return;
+    if (!confirm(`解散节点组「${gr.title || gr.id}」？组内节点与连线保留，只移除组本身（节点里的 $group 引用会变成校验错误，需要一起改）。`)) return;
+    cv.selGroup = "";
+    await cvApply([{ op: "remove_group", id: gr.id }], "移除节点组 " + gr.id);
+    return;
+  }
+  if (act === "view-ver") { await cvLoadCanvas(cv.id, { version: Number(btn.dataset.ver) }); return; }
+  if (act === "rollback") {
+    const ver = Number(btn.dataset.ver);
+    if (!confirm(`回滚到 v${ver}？将以 v${ver} 的内容生成一个新版本，历史不删除。`)) return;
+    await cvRollback(ver);
+    return;
+  }
+  if (act === "label") {
+    const ver = Number(btn.dataset.ver);
+    const cur = btn.dataset.label || "";
+    const nv = prompt(`给 v${ver} 设置标签（留空清除）：`, cur);
+    if (nv === null) return;
+    const r = await postJSON(`/api/canvases/${encodeURIComponent(cv.id)}/label`, { version: ver, label: nv.trim() });
+    if (!r.ok) { cvToast((r.data && r.data.error) || "设置标签失败", true); return; }
+    loadCvMeta(cv.id);
+    return;
+  }
+  if (act === "del-canvas") {
+    if (!confirm(`删除画布「${cv.data.canvas.title || cv.id}」？其版本与运行记录一并删除。`)) return;
+    const id = cv.id;
+    const r = await postJSON(`/api/canvases/${encodeURIComponent(id)}/delete`, {});
+    if (!r.ok) { cvToast((r.data && r.data.error) || "删除失败", true); return; }
+    cvPollStop();
+    cv.id = ""; cv.data = null; cv.versions = []; cv.runs = []; cv.run = null; cv.runDetail = null;
+    cvClearSel();
+    if (state.view === "canvas") { try { history.replaceState(null, "", "#canvas"); } catch (err) {} }
+    await cvLoadList();
+    cvRenderAll();
+    cvToast("画布已删除");
+    return;
+  }
+  if (act === "open-run") { cvShowRun(btn.dataset.run); return; }
+});
+$("#cvInspBody").addEventListener("change", e => {
+  if (e.target && e.target.id === "cvNodeCapInput") {
+    const hint = $("#cvNodeCapHint");
+    if (hint) {
+      const cap = cvCap(e.target.value);
+      const node = cv.data && (cv.data.canvas.graph.nodes || []).find(x => x.id === cv.selNode);
+      const ports = node ? cvNodePorts(Object.assign({}, node, { capability: e.target.value }), cv.data.canvas.graph) : { inputs: [], outputs: [] };
+      const pt = ps => (ps || []).map(p => `${p.name}(${p.type || "any"}${p.required ? "，必填" : ""}${p.ordered ? "，有序" : ""})`).join("、") || "无";
+      hint.textContent = cap ? `输入：${pt(ports.inputs)} ｜ 输出：${pt(ports.outputs)}；改能力不会自动改连线，保存后看校验结果再调整。` : "能力不存在或已停用。";
+    }
+  }
+});
+$("#cvTplForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const tpl = cv.tplDlg;
+  if (!tpl) return;
+  const err = $("#cvTplErr");
+  err.textContent = "";
+  const values = {};
+  let bad = "";
+  document.querySelectorAll("#cvTplFields [data-tpl-param]").forEach(el => {
+    const k = el.dataset.tplParam, type = el.dataset.tplType;
+    const raw = el.value;
+    if (type === "number") {
+      if (raw === "" || raw == null) return;
+      const v = Number(raw);
+      if (!Number.isFinite(v)) { bad = `参数 ${k} 须为数字`; return; }
+      values[k] = v;
+    } else if (type === "bool") values[k] = raw === "true";
+    else if (raw !== "" && raw != null) values[k] = raw;
+  });
+  if (bad) { err.textContent = bad; return; }
+  const body = {
+    title: $("#cvTplTitleInput").value.trim() || tpl.name,
+    template: tpl.id, template_version: tpl.version,
+    values: values, contract_id: $("#cvTplContract").value || ""
+  };
+  const btn = $("#cvTplSubmit");
+  btn.disabled = true; btn.textContent = "创建中…";
+  try {
+    const r = await cvNewFromTpl(body);
+    if (!r.ok) { err.textContent = (r.data && r.data.error) || ("创建失败（" + r.status + "）"); return; }
+    $("#cvTplDlg").close();
+    await cvLoadList();
+    cvToast(`已从模板创建画布：${r.data.canvas.title}`);
+    await cvLoadCanvas(r.data.canvas.id);
+  } finally {
+    btn.disabled = false; btn.textContent = "创建画布";
+  }
+});
+$("#cvSaveTplForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const err = $("#cvSaveTplErr");
+  err.textContent = "";
+  const name = $("#cvSaveTplName").value.trim();
+  if (!name) { err.textContent = "模板名称必填"; return; }
+  const promote = [];
+  document.querySelectorAll("#cvSaveTplPromote input[type=checkbox]:checked").forEach(cb => {
+    promote.push({ node: cb.dataset.promoteNode, param: cb.dataset.promoteParam });
+  });
+  const body = { name: name, kind: $("#cvSaveTplKind").value, description: $("#cvSaveTplDesc").value.trim(), promote: promote };
+  const btn = $("#cvSaveTplSubmit");
+  btn.disabled = true; btn.textContent = "保存中…";
+  try {
+    const r = await postJSON(`/api/canvases/${encodeURIComponent(cv.id)}/to-template`, body);
+    if (!r.ok) { err.textContent = (r.data && r.data.error) || "保存失败"; return; }
+    $("#cvSaveTplDlg").close();
+    await cvLoadLibrary(true);
+    cv.sideTab = "tpl";
+    cvRenderSide();
+    cvToast(`已保存为个人模板：${r.data.template.name}`);
+  } finally {
+    btn.disabled = false; btn.textContent = "保存模板";
+  }
+});
+$("#cvNodeCap").addEventListener("change", cvNodePortsHint);
+$("#cvNodeForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const err = $("#cvNodeErr");
+  err.textContent = "";
+  const id = $("#cvNodeId").value.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(id)) { err.textContent = "节点 id 须以字母或数字开头，只含字母、数字、_ . -，最长 64 位"; return; }
+  const capName = $("#cvNodeCap").value;
+  if (!capName) { err.textContent = "请选择能力"; return; }
+  let params = {};
+  const rawP = $("#cvNodeParams").value.trim();
+  if (rawP) {
+    try { params = JSON.parse(rawP); } catch (ex) { err.textContent = "初始参数不是合法 JSON"; return; }
+    if (!params || typeof params !== "object" || Array.isArray(params)) { err.textContent = "初始参数须为 JSON 对象"; return; }
+  }
+  const op = { op: "add_node", id: id, title: $("#cvNodeTitle").value.trim() || id, capability: capName, params: params };
+  const grp = $("#cvNodeGroup").value;
+  if (grp) op.group = grp;
+  const ok = await cvApply([op], "添加节点 " + id, true);
+  if (!ok) { err.textContent = cv.lastErr || "添加失败"; return; }
+  $("#cvNodeDlg").close();
+  cv.selNode = id; cv.selEdge = ""; cv.selGroup = ""; cv.inspTab = "node";
+  cvRenderStage(); cvRenderInsp();
+  cvToast("已添加节点 " + id);
+});
+$("#cvContractSel").addEventListener("change", () => {
+  const c = cv.contracts.find(x => x.id === $("#cvContractSel").value);
+  $("#cvContractHint").textContent = c ? (c.description || "") : "不加载契约规则，只做内核结构检查。";
+});
+$("#cvContractForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const cid = $("#cvContractSel").value;
+  $("#cvContractDlg").close();
+  if (!cv.data) return;
+  if (cid === (cv.data.canvas.contract_id || "")) return;
+  const ok = await cvApply([cid ? { op: "set_contract", contract_id: cid } : { op: "set_contract", contract_id: "" }], cid ? "更换契约 " + cid : "清空契约");
+  if (ok) cvToast(cid ? "已应用契约 " + cid : "已清空契约");
+});
+
 /* ---------- boot & polling ---------- */
 (async function boot() {
   const okMe = await loadMe();
@@ -2618,6 +4738,8 @@ $("#wsFile").addEventListener("change", () => { wsUploadFiles($("#wsFile").files
   renderResumeBlock();
   if (hash.startsWith("t_")) {
     selectTask(hash);
+  } else if (hash === "canvas" || hash.startsWith("canvas/")) {
+    goCanvas(hash.startsWith("canvas/") ? decodeURIComponent(hash.slice(7)) : "");
   } else if (hash === "assets") {
     goAssets();
   } else if (hash === "config") {

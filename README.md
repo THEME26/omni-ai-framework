@@ -70,9 +70,9 @@ python -m omni serve --port 8765
 - `--dispatch`：`auto` / `single` / `swarm`，派发建议，非硬约束。
 - 能力管理命令：`pattern`、`skill`、`mcp`、`component`、`evolve`、`call`、`export`、`import`、`workspace`、`user`。
 
-## 5 画布与模板库（P1 内核 + P2 执行器与接口已实现；P3 界面待实现）
+## 5 画布与模板库（P1 内核 + P2 执行器与接口 + P3 画布界面已实现；P4 AI 共编待实现）
 
-设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。已实现 P1（表结构、图模型、结构校验、数据驱动规则、契约、模板与 CLI）与 P2（`omni/graph_runner.py` 执行器、Web 接口、画布 CLI `plan/run/apply`，离线端到端已验证）；画布界面（P3）与 AI 共编（P4）尚未实现。
+设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。已实现 P1（表结构、图模型、结构校验、数据驱动规则、契约、模板与 CLI）、P2（`omni/graph_runner.py` 执行器、Web 接口、画布 CLI `plan/run/apply`，离线端到端已验证）与 P3（`omni/static/index.html` 画布工作台：节点画布、检查器、校验、时间线视图、版本与模板面板）；AI 共编（P4）尚未实现。
 
 - 内核只保留与领域无关的机制：DAG 图文档、结构校验、版本快照；阶段、成片口径、规则档位、端口类型词汇与模板全部是数据，可删除、可修改。
 - 能力可声明 `ports`（端口名、类型词、`ordered` / `list`、`bind`）；未声明时由 `inputs` 与输出类型推导。4 个媒体组件已声明端口：`dashscope_t2i` 入 `prompt` 出 `image`；`dashscope_i2v` 入 `img`/`prompt` 出 `video`；`dashscope_tts` 入 `text` 出 `audio`；`compose_shots` 入有序 `videos` / `audios` / `subtitles` 出 `video`。
@@ -141,6 +141,19 @@ python -m omni canvas apply <canvas_id> --ops ops.json --expected-version 3 --ow
 
 > 升级已有数据库后请重跑一次 `python tools/register_media_components.py`，把 `ports` 写入已注册的 4 个媒体组件（版本号 +1）。
 
+### 5.2 画布界面（P3）
+
+`omni/static/index.html` 新增「画布」视图（左侧栏「画布」入口，路由 `#canvas` / `#canvas/<id>`）；进入后隐藏任务侧栏，顶部保留「← 任务」返回。三栏布局：左侧 `模板库 / 我的画布`，中间节点画布（可切时间线视图），右侧检查器 `节点 / 校验 / 版本`。
+
+- **画布**：按拓扑分层自动布局（可拖动节点，位置以 `update_node.pos` 落库；「自动布局」清除手动坐标）；端口按类型着色（文本/图片/视频/音频），连线可点选删除；成员节点显示为虚线组框并标注组参数；节点状态区分未运行 / 待重跑 / 运行中 / 完成（缓存）/ 失败 / 阻断。
+- **节点检查器**：标题与能力、按能力 `inputs` 元数据生成的参数表单（枚举/布尔/数字/JSON/长文本，提示必填、默认值与 `$group.*` 引用）、按端口列出连线并可增删或上下移动槽位、产物预览（图片/视频/音频/文本）与用量/缓存标记；「保存修改」生成新版本并标脏下游；「运行此节点 / 运行此节点及下游 / 强制重跑 / 删除节点」。选中连线或组时切换为连线/组参数面板。
+- **校验与运行**：校验徽标打开校验页签，findings 可定位节点/连线；`warn` 运行时二次确认、`error` 阻断。运行按钮按状态显示「运行 N 个待重跑 / 全部重跑 / 运行中…」，运行条轮询运行详情（700ms），显示完成/缓存/新调用/token 与逐节点结果。
+- **时间线视图**：对有序输入端口（如 `compose_shots` 的 `videos` / `audios` / `subtitles`）按槽位渲染片段；拖拽或按钮调换顺序即 `reorder_port`，只让受影响的汇总节点待重跑。
+- **版本**：版本列表支持只读查看历史（标题栏提示「历史版本只读」并禁用编辑）、设置标签、回滚（生成新版本）；最近运行可打开详情；删除画布需确认。
+- **模板**：模板卡片套用（整片模板弹出参数表单，可选 `video_canvas` 契约）；「存为模板」列出可提升为模板参数的节点参数（字面值且非 `$group` 引用），勾选后调用 `/to-template` 存为个人模板；管理员可发布到团队库。
+- **组件元数据**：`GET /api/caps` 对组件能力附带 `ports`（`{inputs, outputs}`）与 `inputs`（`describe_inputs` 描述），供前端渲染端口与参数表单；未声明 `ports` 时仍可推导。
+- **后台运行状态**：只在全部拓扑层执行完后才离开 `running`（中间层结束仅刷新进度计数），避免界面轮询在最后一层完成前误判完成。
+
 ## 6 测试
 
 ```bash
@@ -148,7 +161,7 @@ python -m unittest discover -s tests -p "test_*.py"
 python tests/e2e_runner.py
 ```
 
-单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、apply 并发冲突与回滚、模板保存/发布限制及画布 Web 接口。
+单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、后台运行状态不提前结束、apply 并发冲突与回滚、模板保存/发布限制及画布 Web 接口。画布界面（P3）另用本地 Playwright 脚本（不随仓库分发，避免引入非标准库依赖）在离线模拟 provider 上走查模板新建/套用、节点与组参数编辑、运行轮询、产物预览、时间线槽位重排、版本只读/标签/回滚、存为模板与加删节点的校验联动。
 
 ## 7 目录结构
 

@@ -724,6 +724,14 @@ class TestCanvasWeb(RunnerBase):
         self.assertIn("graph", self.j(raw)["template"])
         code, _, raw = self.req("GET", "/api/contracts", cookie=cookie)
         self.assertIn("video_canvas", [c["id"] for c in self.j(raw)["contracts"]])
+        # 组件能力附带端口与参数描述，供画布界面渲染端口与检查器表单
+        code, _, raw = self.req("GET", "/api/caps?kind=component", cookie=cookie)
+        self.assertEqual(code, 200)
+        caps = {c["name"]: c for c in self.j(raw)["capabilities"]}
+        self.assertIn("dashscope_i2v", caps)
+        self.assertEqual([p["name"] for p in caps["dashscope_i2v"]["ports"]["inputs"]], ["img", "prompt"])
+        self.assertEqual(caps["dashscope_i2v"]["ports"]["outputs"][0]["type"], "video")
+        self.assertIn("prompt", [x["name"] for x in caps["dashscope_i2v"]["inputs"]])
 
         # 从整片模板新建画布
         code, _, raw = self.req(
@@ -835,6 +843,65 @@ class TestCanvasWeb(RunnerBase):
         self.assertEqual(code, 200)
         code, _, _ = self.req("GET", f"/api/canvases/{cid}", cookie=cookie)
         self.assertEqual(code, 404)
+
+    def test_background_run_status_stays_running_until_all_layers_done(self):
+        """回归：分层执行时中间层的进度刷新不得把整次运行提前标成 done。"""
+        cookie = self.login("alice", "password12")
+        code, _, raw = self.req(
+            "POST", "/api/canvases",
+            {
+                "title": "后台状态",
+                "template": "short_drama_two_shots",
+                "values": {
+                    "shot1_prompt": "镜头一：a",
+                    "shot2_prompt": "镜头二：b",
+                    "narration": "旁白",
+                    "filename": "bg.mp4",
+                },
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(code, 201, raw)
+        cid = self.j(raw)["canvas"]["id"]
+        code, _, raw = self.req(
+            "POST", f"/api/canvases/{cid}/apply",
+            {
+                "base_version": 1,
+                "ops": [{"op": "update_node", "id": "final", "set_params": {"out": str(self.tmp / "bg_out.mp4")}}],
+            },
+            cookie=cookie,
+        )
+        self.assertEqual(code, 200, raw)
+        orig = invoke.invoke_component
+
+        def slow(*args, **kwargs):
+            time.sleep(0.12)
+            return orig(*args, **kwargs)
+
+        invoke.invoke_component = slow
+        try:
+            code, _, raw = self.req("POST", f"/api/canvases/{cid}/run", {"scope": "all"}, cookie=cookie)
+            self.assertEqual(code, 202, raw)
+            run_id = self.j(raw)["run"]["run_id"]
+            deadline = time.time() + 30
+            final = None
+            while time.time() < deadline:
+                code, _, raw = self.req("GET", f"/api/canvases/{cid}/runs/{run_id}", cookie=cookie)
+                self.assertEqual(code, 200, raw)
+                data = self.j(raw)
+                r = data["run"]
+                if r["status"] != "running":
+                    # 一旦出现非 running 状态，必须是全部层执行完的最终态
+                    self.assertEqual(r["status"], "done", r)
+                    self.assertEqual(r["done"], r["total"], r)
+                    final = data
+                    break
+                time.sleep(0.02)
+            self.assertIsNotNone(final, "运行超时")
+            self.assertEqual(final["run"]["done"], 6)
+            self.assertEqual(len(final["nodes"]), 6)
+        finally:
+            invoke.invoke_component = orig
 
     def test_run_blocked_on_structure_error(self):
         cookie = self.login("alice", "password12")
