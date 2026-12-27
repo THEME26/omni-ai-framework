@@ -70,9 +70,9 @@ python -m omni serve --port 8765
 - `--dispatch`：`auto` / `single` / `swarm`，派发建议，非硬约束。
 - 能力管理命令：`pattern`、`skill`、`mcp`、`component`、`evolve`、`call`、`export`、`import`、`workspace`、`user`。
 
-## 5 画布与模板库（P1 已实现：内核、校验与 CLI）
+## 5 画布与模板库（P1 内核 + P2 执行器与接口已实现；P3 界面待实现）
 
-设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。当前已实现 P1：表结构、图模型、结构校验、数据驱动规则、契约、模板与 CLI；执行器与 Web 接口（P2）、画布界面（P3）尚未实现。
+设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。已实现 P1（表结构、图模型、结构校验、数据驱动规则、契约、模板与 CLI）与 P2（`omni/graph_runner.py` 执行器、Web 接口、画布 CLI `plan/run/apply`，离线端到端已验证）；画布界面（P3）与 AI 共编（P4）尚未实现。
 
 - 内核只保留与领域无关的机制：DAG 图文档、结构校验、版本快照；阶段、成片口径、规则档位、端口类型词汇与模板全部是数据，可删除、可修改。
 - 能力可声明 `ports`（端口名、类型词、`ordered` / `list`、`bind`）；未声明时由 `inputs` 与输出类型推导。4 个媒体组件已声明端口：`dashscope_t2i` 入 `prompt` 出 `image`；`dashscope_i2v` 入 `img`/`prompt` 出 `video`；`dashscope_tts` 入 `text` 出 `audio`；`compose_shots` 入有序 `videos` / `audios` / `subtitles` 出 `video`。
@@ -101,6 +101,44 @@ python -m omni canvas label <canvas_id> 2 "成片 v1" --owner wbtest
 python -m omni template save my_template.json --owner wbtest [--team]
 ```
 
+### 5.1 执行器（P2）
+
+- **触发**：只有手动运行，范围 `dirty`（全部待重跑节点）/ `nodes`（指定节点）/ `all`（整图）。编辑只通过哈希对比体现为“待重跑”，从不自动调用组件。
+- **脏传播**：节点自身签名（能力名与版本、解析后的参数、实际引用到的组参数、入边与槽位顺序、引用素材是否仍在）与最近一次成功记录不同 → 该节点脏；脏再沿连线传播到全部下游；历史产物素材丢失也算脏。
+- **缓存**：`node_runs` 按 `canvas_id + node_id + inputs_hash` 跨版本查找，`inputs_hash = sha256(能力名 + 能力版本 + 规范化参数 + 各端口输入资产 sha256 按槽位顺序 + 所有者)`；命中直接复用产物资产，不调用组件。`force`（`true` 或节点列表）可绕过缓存强制重跑。
+- **调度**：拓扑分层、层间屏障、层内并行（默认 2，`--workers` / `OMNI_CANVAS_WORKERS` 可调）。
+- **失败隔离**：节点失败只把其下游标 `blocked`，其它分支继续；修好后再次运行 `dirty` 即只重试失败/受阻分支，内容未变的下游仍可命中缓存。
+- **预算**：`policy.json` 的 `budget.max_calls_per_run`（默认 40）与 `budget.default_tokens` 双上限；超限节点标 `blocked` 并记录原因，不发起调用。
+- **凭证**：运行前扫描待执行节点规格里的 `{{env.X}}`，当前用户缺少对应 Key 时直接报错且不创建运行记录；调用始终以画布所有者身份注入用户级 Key。
+- **记录**：`canvas_runs` 存运行批次（身份、版本、范围、目标、状态 `running/done/partial/failed`、调用/缓存/失败/阻断计数、预算与起止时间）；`node_runs` 存逐节点记录（状态、`cache_hit`、`inputs_hash`、产物资产、用量、错误）。
+- **端口装配**：单值端口传标量，`ordered`/`list` 端口按 `slot` 顺序收集（无槽位的排在其后）；`bind` 为 `a.b` 时组装 JSON 对象（如 `compose_shots` 的 `manifest.videos`）；文本资产流入文本类端口传文本内容，其余传素材 ID。`compose_shots` 的 `manifest` 同时接受 `{"shots":[...]}` 与有序轨道 `{"videos":[...],"audios":[...],"subtitles":[...]}`（按槽位对齐）。
+
+Web 接口沿用登录 Cookie 与 `X-Requested-With: omni` 校验头，跨用户访问一律 404：
+
+| 方法与路径 | 作用 |
+| --- | --- |
+| `GET /api/canvases`、`POST /api/canvases` | 列表；新建空白画布或从整片模板实例化（`{title, template, values}`） |
+| `GET /api/canvases/<id>?version=` | 读取当前或指定版本，附 `validation` 与逐节点 `state`（dirty/done/error/blocked/idle） |
+| `POST /api/canvases/<id>/apply` | `{base_version, ops}` 原子应用变更；版本冲突 409，返回新版本与校验结果 |
+| `POST /api/canvases/<id>/validate` | 运行结构检查与规则，返回 findings |
+| `POST /api/canvases/<id>/run` | `{scope: dirty\|nodes\|all, node_ids?, force?, max_calls?, workers?}` 启动后台运行（202）；校验有 error 时 400 并附 findings，缺 Key 时 400 `need_key` |
+| `GET /api/canvases/<id>/runs`、`GET /api/canvases/<id>/runs/<run_id>` | 运行列表；运行批次与逐节点结果（轮询用） |
+| `GET /api/canvases/<id>/plan` | 运行计划（待执行/跳过节点、分层、脏原因），不执行 |
+| `GET /api/canvases/<id>/versions`、`/events`、`POST /rollback`、`/label`、`/delete` | 版本、事件日志、回滚、命名、删除 |
+| `POST /api/canvases/<id>/to-template` | `{name, kind?, description?, promote?}` 存为个人模板（素材参数自动剥离为 `$param.*`） |
+| `GET /api/templates`、`GET /api/templates/<id>`、`POST /api/templates/<id>/publish` | 模板列表 / 详情；管理员发布到团队库（含命令类能力会被拒绝） |
+| `GET /api/contracts` | 可用契约（官方 JSON + 库内版本） |
+
+`apply` 支持的操作：`add_node`、`update_node`（`params` 替换 / `set_params` 合并 / `unset_params` 删除）、`remove_node`（级联删连线）、`add_edge`、`remove_edge`、`set_slot`、`reorder_port`（按 `edge_ids` 完整排列重排槽位）、`set_node_group`、`set_group`、`remove_group`、`set_contract`、`set_title`。一批操作原子生效，任一失败整批不落库。
+
+```bash
+python -m omni canvas plan <canvas_id> --owner wbtest                 # 看待重跑节点与分层
+python -m omni canvas run <canvas_id> --owner wbtest                  # 跑全部待重跑节点（同步）
+python -m omni canvas run <canvas_id> --scope nodes --node voice --force --owner wbtest
+python -m omni canvas run <canvas_id> --scope all --force --owner wbtest
+python -m omni canvas apply <canvas_id> --ops ops.json --expected-version 3 --owner wbtest
+```
+
 > 升级已有数据库后请重跑一次 `python tools/register_media_components.py`，把 `ports` 写入已注册的 4 个媒体组件（版本号 +1）。
 
 ## 6 测试
@@ -110,7 +148,7 @@ python -m unittest discover -s tests -p "test_*.py"
 python tests/e2e_runner.py
 ```
 
-单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI。
+单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、apply 并发冲突与回滚、模板保存/发布限制及画布 Web 接口。
 
 ## 7 目录结构
 
@@ -120,7 +158,8 @@ python tests/e2e_runner.py
 | `omni/orchestrator.py` | oct 编排循环、暂停与恢复、主记忆写入与注入 |
 | `omni/store.py` | SQLite 存储：任务、决策、评审、主记忆、模式与能力 |
 | `omni/auth.py` | 账号、会话与用户级 API Key（PBKDF2、Cookie 会话、Key 加密存储与轮换） |
-| `omni/canvas.py` | 节点画布：图模型、结构校验、规则引擎、契约、模板与版本快照 |
+| `omni/canvas.py` | 节点画布：图模型、结构校验、规则引擎、契约、模板、版本快照与 apply 操作 |
+| `omni/graph_runner.py` | 画布执行器：拓扑分层、脏传播、内容哈希缓存、失败隔离、预算、按用户 Key 与运行记录 |
 | `omni/web.py`、`omni/static/index.html`、`omni/static/login.html` | Web 服务、登录页与单页工作台 |
 | `omni/evolve.py`、`omni/vcs.py` | 自我进化：fork 内修改源码、候选审批与合并 |
 | `omni/capabilities.py`、`omni/invoke.py` | 能力注册表与组件调用 |

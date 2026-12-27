@@ -873,6 +873,83 @@ def cmd_canvas(args) -> int:
             print(f"已删除画布 {args.canvas_id}")
             return 0
 
+        if action == "plan":
+            from omni import graph_runner
+
+            plan = graph_runner.plan_run(
+                args.canvas_id, _owner_arg(args) or 0, scope=args.scope, node_ids=args.node or None
+            )
+            if args.json:
+                print(json.dumps(plan, ensure_ascii=False, indent=2))
+                return 0
+            print(f"范围 {plan['scope']}：待执行 {len(plan['targets'])} 个，跳过 {len(plan['skipped'])} 个")
+            for nid in plan["dirty"]:
+                print(f"  待重跑 {nid}\t{plan['dirty_reasons'].get(nid, '')}")
+            for i, layer in enumerate(plan["layers"], 1):
+                print(f"  第 {i} 层: {', '.join(layer)}")
+            return 0
+
+        if action == "run":
+            from omni import graph_runner
+
+            owner = _owner_arg(args) or 0
+            force = True if args.force else list(args.force_node or [])
+            try:
+                res = graph_runner.run_canvas(
+                    args.canvas_id,
+                    owner,
+                    scope=args.scope,
+                    node_ids=args.node or None,
+                    force=force,
+                    workers=args.workers,
+                    max_calls=args.max_calls,
+                    budget_tokens=args.budget_tokens,
+                    version=args.version,
+                )
+            except graph_runner.CanvasValidationError as e:
+                if args.json and e.validation:
+                    print(json.dumps(e.validation, ensure_ascii=False, indent=2))
+                else:
+                    print(f"失败: {e}", file=sys.stderr)
+                    if e.validation:
+                        _print_findings(e.validation.get("findings") or [])
+                return 1
+            run = res["run"]
+            nodes = graph_runner.get_run(args.canvas_id, run["run_id"], owner)["nodes"]
+            if args.json:
+                print(
+                    json.dumps({"run": run, "nodes": nodes, "plan": res["plan"]}, ensure_ascii=False, indent=2)
+                )
+            else:
+                print(
+                    f"运行 {run['run_id']}：{run['status']}（完成 {run['done']}，缓存 {run['cached']}，"
+                    f"失败 {run['errors']}，阻断 {run['blocked']}，调用 {run['calls']}）"
+                )
+                for n in nodes:
+                    tag = "缓存命中" if n["cache_hit"] else n["status"]
+                    extra = ("  " + n["error"][:160]) if n.get("error") else ""
+                    aids = ",".join(n.get("asset_ids") or [])
+                    print(f"  {n['node_id']}\t{tag}\t{aids}{extra}")
+            return 0 if run["status"] == "done" else 1
+
+        if action == "apply":
+            raw = json.loads(_read_text(args.ops))
+            ops = raw.get("ops") if isinstance(raw, dict) and "ops" in raw else raw
+            res = canvas.apply_ops(
+                args.canvas_id,
+                _owner_arg(args),
+                args.expected_version,
+                ops,
+                note=args.note or "",
+                source="human",
+            )
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(f"已应用 {res.get('applied', 0)} 个操作，{'生成新版本 v' + str(res['version']) if res.get('changed') else '无变化'}")
+                _print_findings((res.get("validation") or {}).get("findings") or [])
+            return 0
+
         if action == "contracts":
             rows = canvas.list_contracts()
             if args.json:
@@ -1237,6 +1314,37 @@ def main(argv: list[str] | None = None) -> int:
     cdel.add_argument("canvas_id")
     cdel.add_argument("--owner", default=None)
     cdel.set_defaults(fn=cmd_canvas)
+
+    cpl = cvsub.add_parser("plan", help="查看脏节点与本次运行计划（不执行）")
+    cpl.add_argument("canvas_id")
+    cpl.add_argument("--scope", choices=["dirty", "nodes", "all"], default="dirty")
+    cpl.add_argument("--node", action="append", default=None, help="scope=nodes 时的节点 id，可重复")
+    cpl.add_argument("--owner", default=None)
+    cpl.add_argument("--json", action="store_true")
+    cpl.set_defaults(fn=cmd_canvas)
+
+    crun = cvsub.add_parser("run", help="执行画布（待重跑节点 / 选定节点 / 全部），同步执行完输出结果")
+    crun.add_argument("canvas_id")
+    crun.add_argument("--scope", choices=["dirty", "nodes", "all"], default="dirty")
+    crun.add_argument("--node", action="append", default=None, help="scope=nodes 时的节点 id，可重复")
+    crun.add_argument("--force", action="store_true", help="绕过缓存强制重跑本次范围内的全部节点")
+    crun.add_argument("--force-node", action="append", default=None, help="强制重跑指定节点（可重复）")
+    crun.add_argument("--workers", type=int, default=None)
+    crun.add_argument("--max-calls", type=int, default=None)
+    crun.add_argument("--budget-tokens", type=int, default=None)
+    crun.add_argument("--version", type=int, default=None)
+    crun.add_argument("--owner", default=None)
+    crun.add_argument("--json", action="store_true")
+    crun.set_defaults(fn=cmd_canvas)
+
+    cap_ = cvsub.add_parser("apply", help="按 ops JSON 文件批量修改图并生成新版本")
+    cap_.add_argument("canvas_id")
+    cap_.add_argument("--ops", required=True, help="ops JSON 文件（操作列表或 {ops:[...]}）")
+    cap_.add_argument("--expected-version", type=int, default=None)
+    cap_.add_argument("--owner", default=None)
+    cap_.add_argument("--note", default="")
+    cap_.add_argument("--json", action="store_true")
+    cap_.set_defaults(fn=cmd_canvas)
 
     cct = cvsub.add_parser("contracts", help="列出可用契约")
     cct.add_argument("--json", action="store_true")

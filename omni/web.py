@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 from omni import auth, capabilities, config as cfg
-from omni import evolve, invoke, orchestrator, store, workspace
+from omni import canvas, evolve, graph_runner, invoke, orchestrator, store, workspace
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE_NAME = "omni_session"
@@ -27,6 +27,15 @@ _login_lock = threading.Lock()
 
 def path_query(raw_path: str) -> dict[str, list[str]]:
     return parse_qs(urlsplit(raw_path).query)
+
+
+def _opt_int(v) -> int | None:
+    if v in (None, ""):
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def _login_wait(ip: str) -> int:
@@ -323,6 +332,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": str(e)})
         if path == "/api/evolutions":
             return self._json(200, {"evolutions": evolve.list_evolutions(100)})
+        if path == "/api/canvases":
+            return self._json(200, {"canvases": canvas.list_canvases(uid)})
+        if path.startswith("/api/canvases/"):
+            return self._canvas_get(path, uid)
+        if path == "/api/contracts":
+            return self._json(200, {"contracts": canvas.list_contracts()})
+        if path == "/api/templates":
+            query = path_query(self.path)
+            kind = (query.get("kind") or [""])[0].strip() or None
+            scope_f = (query.get("scope") or [""])[0].strip() or None
+            return self._json(
+                200, {"templates": canvas.list_templates(owner_id=uid, kind=kind, scope=scope_f)}
+            )
+        if path.startswith("/api/templates/"):
+            tid = path[len("/api/templates/"):].strip("/")
+            if not tid or "/" in tid:
+                return self._json(404, {"error": "not found"})
+            ver = _opt_int((path_query(self.path).get("version") or [""])[0])
+            tpl = canvas.get_template(tid, owner_id=uid, version=ver)
+            if not tpl:
+                return self._json(404, {"error": "not found"})
+            return self._json(200, {"template": tpl})
         if path == "/api/workspace":
             rel = (path_query(self.path).get("path") or [""])[0]
             try:
@@ -443,6 +474,173 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
         return self._json(200, {"file": res})
+
+    # ---------- 画布与模板 ----------
+
+    def _canvas_get(self, path: str, uid: int) -> None:
+        rest = path[len("/api/canvases/"):].strip("/")
+        parts = rest.split("/")
+        cid = parts[0]
+        try:
+            if len(parts) == 1:
+                ver = _opt_int((path_query(self.path).get("version") or [""])[0])
+                cv = canvas.get_canvas(cid, uid, version=ver)
+                val = canvas.validate_graph(
+                    cv["graph"],
+                    owner_id=uid or None,
+                    contract=cv["contract_id"] or None,
+                    contract_version=cv["contract_version"],
+                )
+                is_current = ver is None or int(ver) == int(cv["current_version"])
+                state = graph_runner.canvas_state(cid, uid) if is_current else None
+                cv["validation"] = val
+                cv["state"] = state
+                return self._json(200, {"canvas": cv, "validation": val, "state": state})
+            sub = parts[1]
+            if sub == "versions" and len(parts) == 2:
+                return self._json(200, {"versions": canvas.versions(cid, uid)})
+            if sub == "events" and len(parts) == 2:
+                return self._json(200, {"events": canvas.list_events(cid, uid)})
+            if sub == "runs" and len(parts) == 2:
+                return self._json(200, {"runs": graph_runner.list_runs(cid, uid)})
+            if sub == "runs" and len(parts) == 3:
+                return self._json(200, graph_runner.get_run(cid, parts[2], uid))
+            if sub == "plan" and len(parts) == 2:
+                scope = (path_query(self.path).get("scope") or ["dirty"])[0]
+                return self._json(200, {"plan": graph_runner.plan_run(cid, uid, scope=scope)})
+        except canvas.CanvasNotFound:
+            return self._json(404, {"error": "not found"})
+        except canvas.CanvasError as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
+
+    def _canvas_create(self, body: dict, uid: int) -> None:
+        title = str(body.get("title") or "").strip()
+        try:
+            if body.get("template"):
+                values = body.get("values") if isinstance(body.get("values"), dict) else {}
+                cv = canvas.create_from_template(
+                    str(body.get("template")),
+                    values,
+                    owner_id=uid,
+                    title=title or None,
+                    version=_opt_int(body.get("template_version")),
+                    contract_id=str(body.get("contract_id") or ""),
+                    note=str(body.get("note") or ""),
+                    require_valid=bool(body.get("require_valid", True)),
+                )
+            else:
+                cv = canvas.new_canvas(
+                    uid,
+                    title or "未命名画布",
+                    body.get("graph") if body.get("graph") is not None else None,
+                    contract_id=str(body.get("contract_id") or ""),
+                    note=str(body.get("note") or ""),
+                    created_by=uid,
+                )
+        except canvas.CanvasError as e:
+            return self._json(400, {"error": str(e)})
+        val = cv.pop("validation", None) or canvas.validate_graph(
+            cv["graph"],
+            owner_id=uid or None,
+            contract=cv["contract_id"] or None,
+            contract_version=cv["contract_version"],
+        )
+        state = graph_runner.canvas_state(cv["id"], uid)
+        cv["validation"] = val
+        cv["state"] = state
+        return self._json(201, {"canvas": cv, "validation": val, "state": state})
+
+    def _canvas_post(self, path: str, body: dict, uid: int, user: dict) -> None:
+        rest = path[len("/api/canvases/"):].strip("/")
+        parts = rest.split("/")
+        cid = parts[0]
+        sub = parts[1] if len(parts) > 1 else ""
+        try:
+            if sub == "apply" and len(parts) == 2:
+                res = canvas.apply_ops(
+                    cid,
+                    uid,
+                    body.get("base_version"),
+                    body.get("ops"),
+                    note=str(body.get("note") or ""),
+                    source=str(body.get("source") or "human"),
+                    created_by=uid,
+                    title=body.get("title") if "title" in body else None,
+                )
+                res["validation"] = res.pop("validation", None) or {}
+                res["state"] = graph_runner.canvas_state(cid, uid)
+                return self._json(200, res)
+            if sub == "validate" and len(parts) == 2:
+                val = canvas.canvas_validation(
+                    cid,
+                    owner_id=uid,
+                    version=_opt_int(body.get("version")),
+                    contract=body.get("contract") or None,
+                )
+                return self._json(200, {"validation": val})
+            if sub == "run" and len(parts) == 2:
+                force = body.get("force", False)
+                if not isinstance(force, (bool, list)):
+                    force = False
+                res = graph_runner.start_run(
+                    cid,
+                    uid,
+                    scope=str(body.get("scope") or "dirty"),
+                    node_ids=body.get("node_ids") if isinstance(body.get("node_ids"), list) else None,
+                    force=force,
+                    force_nodes=body.get("force_nodes") if isinstance(body.get("force_nodes"), list) else None,
+                    workers=_opt_int(body.get("workers")),
+                    budget_tokens=_opt_int(body.get("budget_tokens")),
+                    max_calls=_opt_int(body.get("max_calls")),
+                    version=_opt_int(body.get("version")),
+                    created_by=uid,
+                    background=True,
+                )
+                return self._json(202, {"accepted": True, "run": res["run"], "plan": res["plan"]})
+            if sub == "rollback" and len(parts) == 2:
+                target = _opt_int(body.get("version"))
+                if target is None:
+                    return self._json(400, {"error": "version 必填"})
+                res = canvas.rollback(cid, uid, target, note=str(body.get("note") or ""))
+                res["validation"] = res.pop("validation", None) or {}
+                res["state"] = graph_runner.canvas_state(cid, uid)
+                return self._json(200, res)
+            if sub == "label" and len(parts) == 2:
+                ver = _opt_int(body.get("version"))
+                if ver is None:
+                    return self._json(400, {"error": "version 必填"})
+                canvas.label_version(cid, uid, ver, str(body.get("label") or ""))
+                return self._json(200, {"ok": True})
+            if sub == "to-template" and len(parts) == 2:
+                name = str(body.get("name") or "").strip()
+                if not name:
+                    return self._json(400, {"error": "模板名称必填"})
+                tpl = canvas.save_canvas_as_template(
+                    cid,
+                    uid,
+                    name,
+                    kind=str(body.get("kind") or "full"),
+                    description=str(body.get("description") or ""),
+                    promote=body.get("promote") if isinstance(body.get("promote"), list) else None,
+                    note=str(body.get("note") or ""),
+                    created_by=uid,
+                )
+                return self._json(200, {"template": tpl})
+            if sub == "delete" and len(parts) == 2:
+                canvas.delete_canvas(cid, uid)
+                return self._json(200, {"deleted": True})
+        except canvas.CanvasNotFound:
+            return self._json(404, {"error": "not found"})
+        except canvas.VersionConflict as e:
+            return self._json(409, {"error": str(e), "code": "version_conflict"})
+        except graph_runner.MissingKeyError as e:
+            return self._json(400, {"error": str(e), "need_key": True, "missing": e.missing})
+        except graph_runner.CanvasValidationError as e:
+            return self._json(400, {"error": str(e), "validation": e.validation})
+        except canvas.CanvasError as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
 
     # ---------- 登录 / 账号 ----------
 
@@ -703,6 +901,23 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
             return self._json(200, {"result": result})
+
+        # ---- 画布与模板 ----
+        if path == "/api/canvases":
+            return self._canvas_create(body, uid)
+        if path.startswith("/api/canvases/"):
+            return self._canvas_post(path, body, uid, user)
+        if path.startswith("/api/templates/") and path.endswith("/publish"):
+            if not user.get("is_admin"):
+                return self._json(403, {"error": "需要管理员权限"})
+            tid = path[len("/api/templates/"):-len("/publish")].strip("/")
+            if not tid or "/" in tid:
+                return self._json(404, {"error": "not found"})
+            try:
+                tpl = canvas.publish_template(tid, actor_id=uid, note=str(body.get("note") or ""))
+            except canvas.CanvasError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"template": tpl})
 
         # ---- 任务 ----
         if path == "/api/run":

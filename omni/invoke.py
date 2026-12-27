@@ -754,6 +754,8 @@ def _invoke_command(
     env["OMNI_DATA_DIR"] = str(cfg.DATA_DIR)
     if task_id:
         env["OMNI_TASK_ID"] = str(task_id)
+    if user_id:
+        env["OMNI_USER_ID"] = str(user_id)
     rendered_env = render(spec.get("env") or {}, ctx)
     if isinstance(rendered_env, dict):
         for k, v in rendered_env.items():

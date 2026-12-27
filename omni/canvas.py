@@ -1789,3 +1789,435 @@ def create_from_template(
         note=note,
         source="template",
     )
+
+
+# ---------------------------------------------------------------- 变更操作（apply）
+
+
+def _next_edge_id(graph: dict) -> str:
+    used = {e["id"] for e in graph.get("edges", [])}
+    n = 1
+    while f"e{n}" in used:
+        n += 1
+    return f"e{n}"
+
+
+def _find_node(graph: dict, nid: str) -> dict:
+    for n in graph.get("nodes", []):
+        if n["id"] == nid:
+            return n
+    raise CanvasError(f"节点不存在: {nid}")
+
+
+def _find_edge(graph: dict, eid: str) -> dict:
+    for e in graph.get("edges", []):
+        if e["id"] == eid:
+            return e
+    raise CanvasError(f"连线不存在: {eid}")
+
+
+def _merge_entity_fields(target: dict, raw: dict, *, skip: tuple[str, ...], removable: tuple[str, ...]) -> None:
+    """把 raw 的字段合并进节点 / 组；removable 中的字段为 None 或空串时移除。"""
+    for k, v in raw.items():
+        if k in skip:
+            continue
+        if k in removable and (v is None or v == ""):
+            target.pop(k, None)
+        elif k == "collapsed" and v is False:
+            target.pop(k, None)
+        elif v is None and k in removable:
+            target.pop(k, None)
+        else:
+            target[k] = v
+
+
+def _apply_one(graph: dict, raw: dict) -> None:
+    op = str(raw.get("op") or "").strip()
+    if op == "add_node":
+        nid = str(raw.get("id") or "").strip()
+        if not nid:
+            raise CanvasError("缺少节点 id")
+        if any(n["id"] == nid for n in graph["nodes"]):
+            raise CanvasError(f"节点已存在: {nid}")
+        node: dict[str, Any] = {}
+        if isinstance(raw.get("node"), dict):
+            node.update(copy.deepcopy(raw["node"]))
+        node.update({k: v for k, v in raw.items() if k not in ("op", "node")})
+        node["id"] = nid
+        graph["nodes"].append(node)
+        return
+
+    if op == "update_node":
+        node = _find_node(graph, str(raw.get("id") or ""))
+        fields: dict[str, Any] = {}
+        if isinstance(raw.get("node"), dict):
+            fields.update(raw["node"])
+        fields.update({k: v for k, v in raw.items() if k not in ("op", "node")})
+        params = copy.deepcopy(node.get("params") or {})
+        if "params" in fields:
+            if fields["params"] is None:
+                params = {}
+            elif not isinstance(fields["params"], dict):
+                raise CanvasError("params 须为对象")
+            else:
+                params = copy.deepcopy(fields["params"])
+        if isinstance(fields.get("set_params"), dict):
+            params.update(copy.deepcopy(fields["set_params"]))
+        if isinstance(fields.get("unset_params"), list):
+            for k in fields["unset_params"]:
+                params.pop(str(k), None)
+        old_cap = node.get("capability")
+        for k, v in fields.items():
+            if k in ("id", "set_params", "unset_params", "params"):
+                continue
+            if k in ("group", "pos", "note", "capability_version") and (v is None or v == ""):
+                node.pop(k, None)
+            elif k == "collapsed" and v is False:
+                node.pop(k, None)
+            else:
+                node[k] = v
+        node["params"] = params
+        if "capability" in fields and fields["capability"] != old_cap and "capability_version" not in fields:
+            node.pop("capability_version", None)
+        return
+
+    if op == "remove_node":
+        nid = str(raw.get("id") or "")
+        _find_node(graph, nid)
+        graph["nodes"] = [n for n in graph["nodes"] if n["id"] != nid]
+        graph["edges"] = [e for e in graph["edges"] if e["from"][0] != nid and e["to"][0] != nid]
+        return
+
+    if op == "set_node_group":
+        node = _find_node(graph, str(raw.get("id") or ""))
+        gid = raw.get("group")
+        if gid in (None, ""):
+            node.pop("group", None)
+        else:
+            node["group"] = str(gid).strip()
+        return
+
+    if op == "add_edge":
+        eid = str(raw.get("id") or "").strip() or _next_edge_id(graph)
+        if any(e["id"] == eid for e in graph["edges"]):
+            raise CanvasError(f"连线已存在: {eid}")
+        src, dst = raw.get("from"), raw.get("to")
+        if not isinstance(src, (list, tuple)) or not isinstance(dst, (list, tuple)):
+            raise CanvasError("连线需要 from / to 为 [节点id, 端口名]")
+        edge: dict[str, Any] = {"id": eid, "from": list(src), "to": list(dst)}
+        if raw.get("slot") is not None:
+            edge["slot"] = raw["slot"]
+        graph["edges"].append(edge)
+        return
+
+    if op == "remove_edge":
+        eid = str(raw.get("id") or "")
+        _find_edge(graph, eid)
+        graph["edges"] = [e for e in graph["edges"] if e["id"] != eid]
+        return
+
+    if op == "set_slot":
+        edge = _find_edge(graph, str(raw.get("id") or ""))
+        slot = raw.get("slot")
+        if slot is None:
+            edge.pop("slot", None)
+        else:
+            edge["slot"] = slot
+        return
+
+    if op == "reorder_port":
+        nid = str(raw.get("node") or "")
+        port = str(raw.get("port") or "")
+        _find_node(graph, nid)
+        edges = [e for e in graph["edges"] if e["to"][0] == nid and e["to"][1] == port]
+        order = raw.get("edge_ids") if raw.get("edge_ids") is not None else raw.get("order")
+        if not isinstance(order, list):
+            raise CanvasError("reorder_port 需要 edge_ids 列表")
+        cur = {e["id"] for e in edges}
+        if len(order) != len(cur) or {str(x) for x in order} != cur:
+            raise CanvasError(f"edge_ids 须为端口 {nid}.{port} 现有连线的完整排列")
+        by_id = {e["id"]: e for e in edges}
+        for i, eid in enumerate(order):
+            by_id[str(eid)]["slot"] = i
+        return
+
+    if op == "set_group":
+        gid = str(raw.get("id") or "").strip()
+        if not gid:
+            raise CanvasError("缺少节点组 id")
+        gr = next((x for x in graph["groups"] if x["id"] == gid), None)
+        if gr is None:
+            gr = {"id": gid, "title": "", "params": {}}
+            graph["groups"].append(gr)
+        fields = {}
+        if isinstance(raw.get("group"), dict):
+            fields.update(copy.deepcopy(raw["group"]))
+        fields.update({k: v for k, v in raw.items() if k not in ("op", "group")})
+        params = copy.deepcopy(gr.get("params") or {})
+        if "params" in fields:
+            if fields["params"] is None:
+                params = {}
+            elif not isinstance(fields["params"], dict):
+                raise CanvasError("params 须为对象")
+            else:
+                params = copy.deepcopy(fields["params"])
+        if isinstance(fields.get("set_params"), dict):
+            params.update(copy.deepcopy(fields["set_params"]))
+        if isinstance(fields.get("unset_params"), list):
+            for k in fields["unset_params"]:
+                params.pop(str(k), None)
+        _merge_entity_fields(gr, fields, skip=("id", "set_params", "unset_params", "params"), removable=("parent", "pos"))
+        gr["params"] = params
+        return
+
+    if op == "remove_group":
+        gid = str(raw.get("id") or "")
+        if not any(x["id"] == gid for x in graph["groups"]):
+            raise CanvasError(f"节点组不存在: {gid}")
+        graph["groups"] = [x for x in graph["groups"] if x["id"] != gid]
+        for n in graph["nodes"]:
+            if n.get("group") == gid:
+                n.pop("group", None)
+        for x in graph["groups"]:
+            if x.get("parent") == gid:
+                x.pop("parent", None)
+        return
+
+    raise CanvasError(f"未知操作: {op or '(空)'}")
+
+
+def apply_ops(
+    canvas_id: str,
+    owner_id: int | None,
+    base_version: int | None,
+    ops: list[dict] | None,
+    *,
+    note: str = "",
+    source: str = "human",
+    created_by: int | None = None,
+    title: str | None = None,
+) -> dict:
+    """原子应用一批图变更并生成新版本；``base_version`` 不匹配时抛 VersionConflict。"""
+    store.init_db()
+    row = _canvas_row_or_raise(canvas_id, owner_id)
+    cur = int(row["version"])
+    if base_version is not None:
+        try:
+            bv = int(base_version)
+        except (TypeError, ValueError):
+            raise CanvasError("base_version 须为整数")
+        if bv != cur:
+            raise VersionConflict(f"版本冲突：当前 v{cur}，提交基于 v{bv}")
+    if not isinstance(ops, list):
+        raise CanvasError("ops 须为列表")
+    g = _norm_graph(json.loads(row["graph_json"]))
+    old_contract = (row["contract_id"] or "", row["contract_version"])
+    new_contract = old_contract
+    new_title: str | None = None
+    if title is not None:
+        new_title = str(title).strip()[:120] or "未命名画布"
+    for i, raw in enumerate(ops):
+        if not isinstance(raw, dict):
+            raise CanvasError(f"第 {i + 1} 个操作须为对象")
+        op = str(raw.get("op") or "").strip()
+        try:
+            if op == "set_contract":
+                cid = str(raw.get("contract_id") or raw.get("id") or "").strip()
+                if not cid:
+                    new_contract = ("", None)
+                else:
+                    ver = raw.get("contract_version", raw.get("version"))
+                    if ver in (None, ""):
+                        ver_i = None
+                    else:
+                        try:
+                            ver_i = int(ver)
+                        except (TypeError, ValueError):
+                            raise CanvasError("contract_version 须为正整数")
+                        if ver_i < 1:
+                            raise CanvasError("contract_version 须为正整数")
+                    c = load_contract(cid, version=ver_i)
+                    new_contract = (c["id"], int(c["version"]))
+            elif op == "set_title":
+                new_title = str(raw.get("title") or "").strip()[:120] or "未命名画布"
+            else:
+                _apply_one(g, raw)
+        except CanvasError as e:
+            raise CanvasError(f"第 {i + 1} 个操作（{op or '?'}）失败: {e}")
+    try:
+        ng = _norm_graph(g)
+    except CanvasError as e:
+        raise CanvasError(f"操作应用后的图不合法: {e}")
+    old = json.loads(row["graph_json"])
+    graph_changed = json.dumps(old, sort_keys=True, ensure_ascii=False) != json.dumps(ng, sort_keys=True, ensure_ascii=False)
+    contract_changed = new_contract != old_contract
+    if contract_changed:
+        with store._db() as conn:
+            conn.execute(
+                "UPDATE canvases SET contract_id=?, contract_version=? WHERE id=?",
+                (new_contract[0], new_contract[1], canvas_id),
+            )
+    title_changed = new_title is not None and new_title != (row["title"] or "")
+    if title_changed:
+        with store._db() as conn:
+            conn.execute("UPDATE canvases SET title=? WHERE id=?", (new_title, canvas_id))
+    force = contract_changed or title_changed
+    out = update_graph(
+        canvas_id,
+        owner_id,
+        ng,
+        expected_version=cur,
+        note=note,
+        source=source,
+        created_by=created_by,
+        force_version=force,
+    )
+    changed = graph_changed or force
+    if changed and ops:
+        payload = json.dumps({"ops": ops, "source": source, "note": note or ""}, ensure_ascii=False)
+        if len(payload) > 20000:
+            payload = json.dumps(
+                {"ops_count": len(ops), "truncated": True, "source": source, "note": note or ""},
+                ensure_ascii=False,
+            )
+        with store._db() as conn:
+            conn.execute(
+                "INSERT INTO canvas_events(canvas_id,version,kind,payload_json,created_at) VALUES(?,?,?,?,?)",
+                (canvas_id, out["version"], "ops", payload, _now()),
+            )
+    out["changed"] = changed
+    out["applied"] = len(ops)
+    return out
+
+
+# ---------------------------------------------------------------- 画布 → 模板 / 发布
+
+
+def save_canvas_as_template(
+    canvas_id: str,
+    owner_id: int | None,
+    name: str,
+    *,
+    kind: str = "full",
+    description: str = "",
+    promote: list[dict] | None = None,
+    note: str = "",
+    created_by: int | None = None,
+) -> dict:
+    """把当前画布保存为个人模板：资产参数自动剥离为 ``$param``，promote 可把任意参数提升为模板参数。"""
+    cv = get_canvas(canvas_id, owner_id)
+    g = copy.deepcopy(cv["graph"])
+    schema: list[dict] = []
+    used: set[str] = set()
+
+    def add_param(base: str, entry: dict) -> str:
+        tname = base.strip()
+        if not _PARAM_NAME_RE.match(tname):
+            tname = re.sub(r"[^A-Za-z0-9_]+", "_", tname).strip("_")[:32] or "p"
+            if not _PARAM_NAME_RE.match(tname):
+                tname = "p_" + tname
+        if tname in used:
+            k = 2
+            root = tname[:36]
+            while f"{root}_{k}" in used:
+                k += 1
+            tname = f"{root}_{k}"
+        used.add(tname)
+        entry = dict(entry)
+        entry["name"] = tname
+        schema.append(entry)
+        return tname
+
+    # 1) 节点参数中引用的素材：剥离为无默认值的素材参数，实例化时须重新绑定
+    for n in g["nodes"]:
+        params = n.get("params") or {}
+        for pname, val in list(params.items()):
+            if not (isinstance(val, str) and val.startswith("a_")):
+                continue
+            asset = store.get_asset(val)
+            if not asset:
+                continue
+            if owner_id is not None and int(asset.get("user_id") or 0) != int(owner_id):
+                continue
+            tname = add_param(
+                f"{n['id']}_{pname}",
+                {"type": "asset", "required": False, "description": f"节点 {n['id']} 的素材参数 {pname}"},
+            )
+            params[pname] = f"$param.{tname}"
+
+    # 2) 显式提升为模板参数（可带默认值）
+    for p in promote or []:
+        if not isinstance(p, dict):
+            raise CanvasError("promote 项须为对象")
+        nid = str(p.get("node") or "").strip()
+        pname = str(p.get("param") or "").strip()
+        node = next((n for n in g["nodes"] if n["id"] == nid), None)
+        if node is None:
+            raise CanvasError(f"promote 引用的节点不存在: {nid}")
+        params = node.get("params") or {}
+        if pname not in params:
+            raise CanvasError(f"节点 {nid} 不存在参数 {pname}")
+        original = copy.deepcopy(params[pname])
+        entry: dict[str, Any] = {
+            "type": str(p.get("type") or "text"),
+            "required": bool(p.get("required")),
+            "description": str(p.get("description") or ""),
+        }
+        if "default" in p:
+            entry["default"] = p["default"]
+        elif not entry["required"] and not (
+            isinstance(original, str) and (_GROUP_REF_RE.search(original) or _PLACEHOLDER_RE.search(original))
+        ):
+            entry["default"] = original
+        tname = add_param(str(p.get("name") or f"{nid}_{pname}"), entry)
+        params[pname] = f"$param.{tname}"
+
+    return save_template(
+        name,
+        kind,
+        scope="personal",
+        owner_id=int(owner_id or 0),
+        description=description,
+        graph=g,
+        params_schema=schema,
+        ports=None,
+        note=note or f"由画布 {canvas_id} v{cv['version']} 保存",
+        created_by=int(created_by if created_by is not None else (owner_id or 0)),
+        allow_command=False,
+    )
+
+
+def publish_template(template_id: str, *, actor_id: int = 0, note: str = "") -> dict:
+    """把已有模板（个人 / 团队）的最新版本发布为团队模板；团队层禁止命令类能力。"""
+    tid = str(template_id or "").strip()
+    if not tid:
+        raise CanvasError("模板 id 为空")
+    with store._db() as conn:
+        row = conn.execute("SELECT * FROM templates WHERE id=?", (tid,)).fetchone()
+        if not row:
+            raise CanvasError(f"模板不存在: {tid}")
+        ver = conn.execute(
+            "SELECT * FROM template_versions WHERE template_id=? AND version=?",
+            (tid, int(row["latest_version"])),
+        ).fetchone()
+    if not ver:
+        raise CanvasError(f"模板版本缺失: {tid}")
+    try:
+        graph = json.loads(ver["graph_json"])
+        params_schema = json.loads(ver["params_schema"] or "[]")
+        ports = json.loads(ver["ports_json"] or "{}")
+    except json.JSONDecodeError as e:
+        raise CanvasError(f"模板数据损坏: {e}")
+    return save_template(
+        row["name"],
+        row["kind"],
+        scope="team",
+        owner_id=0,
+        description=row["description"] or "",
+        graph=graph,
+        params_schema=params_schema,
+        ports=ports,
+        note=note or f"由 {row['scope']} 模板 {tid} v{row['latest_version']} 发布",
+        created_by=int(actor_id or 0),
+        allow_command=False,
+    )

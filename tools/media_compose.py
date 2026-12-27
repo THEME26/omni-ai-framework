@@ -10,6 +10,9 @@ manifest 支持 JSON 字符串或 JSON 文件路径。每个 shot：
   audio: 配音素材 ID / 本地路径 / http(s) URL（可空，空则补静音轨）
   subtitle: 字幕文本（写入同名 .srt 并作为文本素材入库）
   duration: 可选，镜头时长秒数覆盖；默认取 max(视频时长, 配音时长)
+
+也接受画布有序端口形态（按槽位对齐，缺的轨道留空）：
+  {"videos": [素材ID, ...], "audios": [素材ID, ...], "subtitles": ["字幕", ...]}
 """
 from __future__ import annotations
 
@@ -68,10 +71,38 @@ def _fmt_srt_time(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{rem:03d}"
 
 
+def _shots_from_tracks(manifest: dict) -> list[dict]:
+    """把画布有序端口形态的 manifest（videos / audios / subtitles 列表）按槽位对齐成 shots。"""
+    videos = manifest.get("videos") or []
+    audios = manifest.get("audios") or []
+    subs = manifest.get("subtitles") or []
+    if isinstance(videos, str):
+        videos = [videos]
+    if not isinstance(videos, list) or not videos:
+        raise ValueError("manifest.shots 须为非空列表（或提供 videos 列表）")
+    if not isinstance(audios, list):
+        audios = [audios]
+    if not isinstance(subs, list):
+        subs = [subs]
+    shots: list[dict] = []
+    for i, v in enumerate(videos):
+        shot = dict(v) if isinstance(v, dict) else {"video": v}
+        if not shot.get("video") and not shot.get("image"):
+            raise ValueError(f"manifest.videos[{i}] 为空")
+        if i < len(audios) and audios[i] and not shot.get("audio"):
+            shot["audio"] = audios[i]
+        if i < len(subs) and subs[i] and not shot.get("subtitle"):
+            shot["subtitle"] = subs[i]
+        shots.append(shot)
+    return shots
+
+
 def compose(manifest: dict, out_path: str, ffmpeg: str | None = None, task_id: str | None = None) -> dict:
     store.init_db()
     task_id = task_id or os.environ.get("OMNI_TASK_ID") or None
     shots = manifest.get("shots")
+    if (not isinstance(shots, list) or not shots) and (manifest.get("videos") or manifest.get("images")):
+        shots = _shots_from_tracks(manifest)
     if not isinstance(shots, list) or not shots:
         raise ValueError("manifest.shots 须为非空列表")
     ff = ffmpeg or _default_ffmpeg()
@@ -181,6 +212,7 @@ def compose(manifest: dict, out_path: str, ffmpeg: str | None = None, task_id: s
             srt_aid = store.put_asset(
                 srt_text, type="text", source="ai", state="已生成",
                 task_id=task_id, meta={"kind": "subtitle", "title": srt_path.name, "filename": srt_path.name},
+                user_id=int(os.environ.get("OMNI_USER_ID") or 0),
             )
         else:
             srt_aid = ""
