@@ -70,7 +70,16 @@ python -m omni serve --port 8765
 - `--dispatch`：`auto` / `single` / `swarm`，派发建议，非硬约束。
 - 能力管理命令：`pattern`、`skill`、`mcp`、`component`、`evolve`、`call`、`export`、`import`、`workspace`、`user`。
 
-## 5 测试
+## 5 画布与模板库（设计稿，未实现）
+
+节点式画布用于视频等“素材 × 结构”型创作，设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。要点如下：
+
+- 内核只保留与领域无关的机制：DAG 图文档、拓扑执行、内容哈希缓存、版本快照、权限与预算。
+- 阶段、成片口径、校验规则档位、端口类型词汇与模板全部是数据，可修改、可删除，也可由 `evolve` 提案。
+- 成片顺序由图中某个节点的有序输入端口决定，时间线视图只是该端口的渲染，不单独存第二份文档。
+- 编辑只标脏不自动调用；点“运行”才执行，未变化的节点复用缓存产物。
+
+## 6 测试
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
@@ -79,7 +88,7 @@ python tests/e2e_runner.py
 
 单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离。
 
-## 6 目录结构
+## 7 目录结构
 
 | 路径 | 内容 |
 | --- | --- |
@@ -94,4 +103,4 @@ python tests/e2e_runner.py
 | `config/` | 模型、角色提示词、策略配置 |
 | `tests/` | 单元测试与离线回归用例 |
 | `tools/` | 媒体合成与组件注册脚本 |
-| `docs/` | 项目理解与选型记录 |
+| `docs/` | 项目理解与选型记录；[`画布与模板库设计.md`](docs/画布与模板库设计.md) 为画布设计稿 |
