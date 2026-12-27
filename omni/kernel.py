@@ -155,7 +155,11 @@ def parse_action(text: str) -> Action | None:
         plan = str(obj.get("plan") or obj.get("text") or "").strip()
         if not plan:
             return None
-        return Action(name, {"plan": plan, "reason": reason})
+        args = {"plan": plan, "reason": reason}
+        ptier = str(obj.get("tier") or "").strip().lower()
+        if ptier:
+            args["tier"] = ptier
+        return Action(name, args)
 
     if name == "spawn_swarm":
         raw = obj.get("tasks") or obj.get("roles") or []

@@ -27,6 +27,85 @@ _SUBAGENT_CONTEXT_PREVIEW = 600
 _COMPRESS_TRIGGER = 4000
 _DIGEST_MAX_CHARS = 400
 _DIGEST_SHOW = 900
+_PLANNER_SYSTEM = (
+    "你是规划者（planner），负责为任务产出提交给用户确认的思考与计划。"
+    "输出简洁可执行的计划正文：目标、步骤、交付物、需要用户确认的点；"
+    "不要输出 JSON，不要复述角色分工或过程说明。"
+)
+
+
+def _model_catalog_lines(roles: dict, registry: Registry, user_id: int | None) -> list[str]:
+    """把可选 LLM 档位与媒体模型名录注入 oct 上下文（Key 是否可用标 ✅/⚠️）。"""
+    lines: list[str] = []
+    tiers = cfg.tier_catalog(registry, user_id=user_id)
+    if tiers:
+        role_tags: dict[str, list[str]] = {}
+        for rk, tag in (("oct", "主脑"), ("subagent", "子 agent 默认"), ("compressor", "压缩")):
+            t = str((roles.get(rk) or {}).get("tier") or "")
+            if t:
+                role_tags.setdefault(t, []).append(tag)
+        lines.append(
+            "可选模型档位（spawn_swarm 子任务用 tier 选档，propose_plan 用 tier 指定规划模型；"
+            "按任务性质自行选择，优先用标 ✅ 可用的）："
+        )
+        for t in tiers:
+            mark = "✅" if t["available"] else "⚠️未配置Key"
+            parts = [f"- {t['tier']} {mark} | {t['provider']}/{t['model']}"]
+            if t.get("label"):
+                parts.append(str(t["label"]))
+            if t.get("tags"):
+                parts.append("擅长：" + "、".join(t["tags"]))
+            if t.get("description"):
+                parts.append(str(t["description"])[:80])
+            if t.get("cost") is not None:
+                parts.append(f"相对成本 {t['cost']:g}")
+            if t["tier"] in role_tags:
+                parts.append("/".join(role_tags[t["tier"]]) + "默认")
+            lines.append(" | ".join(parts))
+        lines.append("")
+    media = cfg.media_catalog(registry, user_id=user_id)
+    if media:
+        default_caps = {"image": "dashscope_t2i", "video": "dashscope_i2v", "audio": "dashscope_tts"}
+        lines.append(
+            "可选媒体模型（图片/视频/语音等；画布节点改 params.model、call 组件传 args.model；"
+            "按质量与价格自选，优先用标 ✅ 可用的）："
+        )
+        for m in media:
+            mark = "✅" if m["available"] else "⚠️未配置Key"
+            cap = m.get("capability") or default_caps.get(m["modality"], "")
+            parts = [f"- [{m['modality']}] {m['name']} {mark}", f"model 参数填 {m['model']}"]
+            if m.get("provider"):
+                parts.append(f"provider {m['provider']}")
+            if cap:
+                parts.append(f"组件 {cap}")
+            if m.get("cost") is not None:
+                parts.append(f"参考价 {m['cost']:g}")
+            if m.get("description"):
+                parts.append(str(m["description"])[:80])
+            lines.append(" | ".join(parts))
+        lines.append("")
+    return lines
+
+
+def _planner_messages(st: dict, draft: str) -> list[dict]:
+    lines = [f"需求：\n{st.get('requirement') or ''}\n"]
+    replies = st.get("user_replies") or []
+    if replies:
+        lines.append("用户回复（视为新指示）：")
+        for r in replies[-6:]:
+            lines.append(f"- 第 {r.get('round')} 步后：{r.get('text')}")
+        lines.append("")
+    arts = st.get("artifacts") or []
+    if arts:
+        lines.append("已有素材：")
+        for a in arts[-10:]:
+            lines.append(f"- {a.get('id')} | {a.get('kind')} | {a.get('title') or ''}")
+        lines.append("")
+    lines.append(f"主脑（oct）拟定的计划草稿/要点（可修正、补全或重写）：\n{draft}")
+    return [
+        {"role": "system", "content": _PLANNER_SYSTEM},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
 
 
 @dataclass
@@ -207,6 +286,7 @@ def _oct_messages(
     policy: dict,
     eligible_n: int,
     budget_warn: bool = False,
+    registry: Registry | None = None,
 ) -> list[dict]:
     swarm_cfg = policy.get("swarm") or {}
     setting = st.get("dispatch") or "auto"
@@ -289,6 +369,9 @@ def _oct_messages(
     else:
         lines.append("可调用组件：无（可用 evolve kind=component 生成后再调用）。")
         lines.append("")
+
+    if registry is not None:
+        lines.extend(_model_catalog_lines(roles, registry, st.get("user_id")))
 
     lines.append(
         f"倾向与进度（以下用户输入均为倾向建议，不构成硬约束）：档位 {st.get('dial') or 'standard'}，"
@@ -614,7 +697,7 @@ def _drive(
 
         view = budget.view()
         warn = budget.near_limit() or budget.remaining <= 0
-        msgs = _oct_messages(roles, st, view, policy, len(eligible), budget_warn=warn)
+        msgs = _oct_messages(roles, st, view, policy, len(eligible), budget_warn=warn, registry=registry)
         res = call("oct", msgs)
         action = kernel.parse_action(res.text)
         if action is None:
@@ -680,6 +763,61 @@ def _drive(
 
         if action.name == "propose_plan":
             plan = action.args["plan"]
+            ptier = str(action.args.get("tier") or "")
+            oct_tier = str((roles.get("oct") or {}).get("tier") or "")
+            if ptier:
+                if ptier not in registry.tiers:
+                    trail(f"第 {step} 步：propose_plan 指定未注册档位 {ptier}，忽略并提交原计划")
+                    ledger(step, "plan", ptier, "未注册档位，忽略并用主脑计划", {"tier": ptier, "ok": False})
+                elif ptier == oct_tier:
+                    trail(f"第 {step} 步：propose_plan 规划档位 {ptier} 与主脑相同，直接提交")
+                else:
+                    try:
+                        pres = complete(
+                            registry,
+                            ptier,
+                            _planner_messages(st, plan),
+                            temperature=0.3,
+                            enable_thinking=False,
+                        )
+                    except Exception as e:
+                        trail(f"第 {step} 步：规划模型 {ptier} 调用失败（{str(e)[:160]}），改用主脑计划")
+                        ledger(
+                            step,
+                            "plan",
+                            ptier,
+                            f"失败回退主脑计划: {str(e)[:120]}",
+                            {"tier": ptier, "ok": False, "error": str(e)[:600]},
+                        )
+                    else:
+                        account(pres)
+                        ptext = (pres.text or "").strip()
+                        if ptext:
+                            ledger(
+                                step,
+                                "plan",
+                                ptier,
+                                f"由规划模型 {ptier} 生成计划（{len(ptext)} 字）",
+                                {
+                                    "tier": ptier,
+                                    "model": pres.model,
+                                    "tokens": pres.prompt_tokens + pres.completion_tokens,
+                                    "draft_chars": len(plan),
+                                },
+                            )
+                            trail(
+                                f"第 {step} 步：propose_plan 由规划模型 {ptier}（{pres.model}）产出计划（{len(ptext)} 字）"
+                            )
+                            plan = ptext
+                        else:
+                            trail(f"第 {step} 步：规划模型 {ptier} 输出为空，改用主脑计划")
+                            ledger(
+                                step,
+                                "plan",
+                                ptier,
+                                "输出为空，改用主脑计划",
+                                {"tier": ptier, "ok": False, "model": pres.model},
+                            )
             st["plan"] = plan
             pid = _register_asset(task_id, st, plan, "plan", "计划", step)
             trail(f"第 {step} 步：propose_plan 提交计划（{len(plan)} 字）→ {pid}")
@@ -688,25 +826,46 @@ def _drive(
         if action.name == "spawn_swarm":
             tasks = action.args["tasks"]
             wmsgs = [_subagent_messages(roles, st, t) for t in tasks]
+            default_sub = roles["subagent"]["tier"]
             tiers = [
-                t["tier"] if t.get("tier") in registry.tiers else roles["subagent"]["tier"] for t in tasks
+                t["tier"] if t.get("tier") in registry.tiers else default_sub for t in tasks
             ]
+
+            def run_task(t: dict, m: list[dict], tier: str):
+                if tier == default_sub:
+                    return call("subagent", m, tier, max_tokens=t.get("max_tokens")), ""
+                try:
+                    return call("subagent", m, tier, max_tokens=t.get("max_tokens")), ""
+                except Exception as e:
+                    err = f"{type(e).__name__}: {str(e)[:160]}"
+                    res2 = call("subagent", m, default_sub, max_tokens=t.get("max_tokens"))
+                    return res2, f"档位 {tier} 调用失败（{err}），已回退默认档位 {default_sub}"
+
             with ThreadPoolExecutor(max_workers=max(1, len(wmsgs))) as ex:
-                futs = [
-                    ex.submit(call, "subagent", m, tier, max_tokens=t.get("max_tokens"))
-                    for t, m, tier in zip(tasks, wmsgs, tiers)
-                ]
-                wres = [f.result() for f in futs]
+                futs = [ex.submit(run_task, t, m, tier) for t, m, tier in zip(tasks, wmsgs, tiers)]
+                pairs = [f.result() for f in futs]
+            wres = [p[0] for p in pairs]
+            fallbacks = [p[1] for p in pairs]
             made = []
-            for t, x, m, tier in zip(tasks, wres, wmsgs, tiers):
+            for t, x, m, tier, fb in zip(tasks, wres, wmsgs, tiers, fallbacks):
                 used = x.prompt_tokens + x.completion_tokens
+                used_tier = default_sub if fb else tier
+                detail_base = {
+                    "tokens": used,
+                    "model": x.model,
+                    "tier": used_tier,
+                    "max_tokens": t.get("max_tokens"),
+                }
+                if fb:
+                    detail_base["requested_tier"] = tier
+                    detail_base["fallback"] = fb
                 if not (x.text or "").strip():
                     ledger(
                         step,
                         "subagent",
                         t["name"],
                         "输出为空，未入库",
-                        {"tokens": used, "model": x.model, "tier": tier, "max_tokens": t.get("max_tokens")},
+                        detail_base,
                     )
                     trail(f"第 {step} 步：子 agent {t['name']} 输出为空，未入库")
                     continue
@@ -716,11 +875,14 @@ def _drive(
                 meta = {
                     "task": t["task"],
                     "model": x.model,
-                    "tier": tier,
+                    "tier": used_tier,
                     "tokens": used,
                     "prompt_sha": _msgs_sha(m),
                     "max_tokens": t.get("max_tokens"),
                 }
+                if fb:
+                    meta["requested_tier"] = tier
+                    meta["fallback"] = fb
                 if digest:
                     meta["digest"] = digest
                     meta["chars"] = len(x.text)
@@ -735,13 +897,12 @@ def _drive(
                     t["task"],
                     {
                         "asset": aid,
-                        "tokens": used,
-                        "model": x.model,
-                        "tier": tier,
-                        "max_tokens": t.get("max_tokens"),
+                        **detail_base,
                         "compressed": bool(digest),
                     },
                 )
+                if fb:
+                    trail(f"第 {step} 步：子 agent {t['name']} {fb}")
             if made:
                 trail(f"第 {step} 步：spawn_swarm 派出 {len(made)} 个子 agent → " + "、".join(made))
             continue
@@ -869,18 +1030,21 @@ def _drive(
                 )
                 summary = f"{len(text)} 字"
             trail(f"第 {step} 步：call {cap['name']} → {aid}（{summary}）")
+            call_detail = {
+                "ok": True,
+                "component": cap["name"],
+                "asset": aid,
+                "arg_keys": arg_keys,
+                "duration_ms": out.get("duration_ms"),
+            }
+            if str(cargs.get("model") or "").strip():
+                call_detail["model"] = str(cargs.get("model")).strip()
             ledger(
                 step,
                 "call",
                 cap["name"],
                 f"成功 {aid}（{summary}）",
-                {
-                    "ok": True,
-                    "component": cap["name"],
-                    "asset": aid,
-                    "arg_keys": arg_keys,
-                    "duration_ms": out.get("duration_ms"),
-                },
+                call_detail,
             )
             continue
 

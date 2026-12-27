@@ -24,6 +24,16 @@ class ChatResult:
     finish_reason: str = ""
 
 
+def _send_enable_thinking(provider: str, prov: dict) -> bool:
+    """是否向该 provider 发送 enable_thinking：DashScope 默认发送，其它端点需显式开启。"""
+    flag = prov.get("send_enable_thinking") if isinstance(prov, dict) else None
+    if flag is not None:
+        return bool(flag)
+    if provider == "dashscope":
+        return True
+    return "dashscope" in str((prov or {}).get("base_url") or "").lower()
+
+
 def _post(url: str, payload: dict, headers: dict, timeout: float) -> dict:
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
@@ -56,7 +66,7 @@ def chat(
     payload: dict = {"model": spec.model, "messages": messages, "temperature": temperature}
     if max_tokens:
         payload["max_tokens"] = max_tokens
-    if enable_thinking is not None:
+    if enable_thinking is not None and _send_enable_thinking(spec.provider, prov):
         payload["enable_thinking"] = bool(enable_thinking)
 
     last: Exception | None = None

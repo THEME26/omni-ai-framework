@@ -918,6 +918,14 @@ def _execute_run(
                 user_id=owner,
             )
         outputs[nid] = aid
+        usage_rec: dict = {
+            "tokens": tokens,
+            "duration_ms": int(res.get("duration_ms") or 0),
+            "calls": 1,
+        }
+        mdl = str(args.get("model") or "").strip() if isinstance(args, dict) else ""
+        if mdl:
+            usage_rec["model"] = mdl
         record(
             nid,
             "done",
@@ -925,7 +933,7 @@ def _execute_run(
             inputs_hash=inputs_hash,
             local_hash=local_sig,
             asset_ids=[aid],
-            usage={"tokens": tokens, "duration_ms": int(res.get("duration_ms") or 0), "calls": 1},
+            usage=usage_rec,
             started=t0,
         )
 

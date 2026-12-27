@@ -24,6 +24,35 @@
 - 媒体生成类组件（DashScope 文生图 / 图生视频 / 语音合成，模板写 `Bearer {{env.DASHSCOPE_API_KEY}}`）调用时同样按当前登录用户的 Key 解析同名环境变量，按用户隔离，未配置时回退进程环境；`python tools/register_media_components.py` 可注册这组 API 能力与本地合成组件 `compose_shots`。
 - 数据目录 `data/`（SQLite 库、素材、工作目录、`.master_key`）与 `.workbuddy/` 均已忽略，不入库。
 
+### 2.1 模型池与自适应选型（P5）
+
+`config/models.json` 是模型池：`providers` 可登记多个 OpenAI 兼容端点（各自 `base_url` 与 `api_key_env`，用户在「配置」页按 provider 填自己的 Key），`tiers` 是任意命名的 LLM 档位（建议小写，如 `astra` / `kimi` / `deepseek`），可带 `label`、`description`、`tags`、`cost`（相对成本，仅展示给选型）；`media` 是图片/视频/语音的媒体模型名录。改完配置即可用，不做白名单或费用上限，能选哪些模型由用户配置的 Key 决定（上下文里标 ✅ 可用 / ⚠️未配置Key）。
+
+```json
+{
+  "providers": {
+    "dashscope": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key_env": "DASHSCOPE_API_KEY"},
+    "example": {"base_url": "https://api.example.com/v1", "api_key_env": "EXAMPLE_API_KEY"}
+  },
+  "tiers": {
+    "astra":    {"provider": "example", "model": "gpt-6.3-astra", "label": "主脑", "tags": ["规划", "推理"], "cost": 5},
+    "kimi":     {"provider": "example", "model": "kimi-k3.2-flash", "label": "规划", "tags": ["规划", "长文"], "cost": 2},
+    "deepseek": {"provider": "example", "model": "deepseek-v4.1-flash", "label": "执行", "tags": ["执行"], "cost": 1}
+  },
+  "media": {
+    "video": [{"name": "happywan", "provider": "example", "model": "happywan-1.0", "description": "高质量视频", "cost": 2}],
+    "image": [{"name": "qwen-image-2.0", "provider": "dashscope", "model": "qwen-image-2.0"}],
+    "audio": [{"name": "qwen3-tts-flash", "provider": "dashscope", "model": "qwen3-tts-flash"}]
+  }
+}
+```
+
+- 角色默认档位：`roles.json` 的 `oct.tier`（主循环）、`subagent.tier`（子任务未指定时）、`compressor.tier`；`policy.json` 的 `evaluators[].tier` 也须是已注册档位（改名档位时同步修改这两处，否则校验不通过）。
+- **oct 自行选型**：每步上下文注入「可选模型档位」（含模型、标签、说明、相对成本、默认角色、Key 可用性）与「可选媒体模型」。`spawn_swarm` 每个子任务可写自己的 `tier` 用不同模型（如规划子任务用 `kimi`、执行子任务用 `deepseek`）；`propose_plan` 可写 `tier`，由该档位模型基于 oct 的计划草稿生成最终计划（不填或与主脑同档则 oct 直接给出；指定档位调用失败或输出为空时回退 oct 原计划并记入台账）；未注册的 `tier` 忽略并用默认。
+- **媒体模型**：画布节点用 `params.model` 指定（`dashscope_t2i` / `dashscope_i2v` 等组件支持 `{{model}}` 参数），`call` 组件用 `args.model`；`media` 条目的 `name` 用于展示、`model` 是实际填给组件的模型名，`capability` 可指定专用组件（缺省按模态用 `dashscope_t2i` / `dashscope_i2v` / `dashscope_tts`；语音组件当前模型固定为 `qwen3-tts-flash`，换模型需新组件）。跨 provider 的媒体模型需注册对应组件（`evolve kind=component` 或注册脚本）并把端点与 Key 环境变量对上；`media` 中引用未定义 provider 的条目会被忽略。
+- **回退与台账**：子任务指定档位调用失败（如该 provider 未填 Key）会自动回退默认子 agent 档位并在决策台账 `fallback` / `requested_tier` 中标注；画布节点运行的 `usage_json` 记录实际 `model`，`call` 动作台账也记录 `model`；`evolve.kernel` 自改提示词/配置时沿用同一套校验。
+- **兼容性**：`enable_thinking` 请求字段默认只发给 DashScope（provider 名为 `dashscope` 或 `base_url` 含 `dashscope`）；接其它 OpenAI 兼容端点时默认不发送，若该端点支持该字段可在 provider 配置里加 `"send_enable_thinking": true`（DashScope 可设 `false` 关闭）。
+
 ## 3 账号与登录
 
 - 首次部署先创建管理员账号（密码至少 8 位）：
@@ -186,7 +215,7 @@ python -m unittest discover -s tests -p "test_*.py"
 python tests/e2e_runner.py
 ```
 
-单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、后台运行状态不提前结束、apply 并发冲突与回滚、模板保存/发布限制及画布 Web 接口（含版本 diff 与端口类型词接口）；`tests/test_p4_collab.py` 覆盖 P4：图差异与端口类型词父子兼容、受控图工具全链路与结构化错误、编排器 `graph` 动作循环/画布绑定/上下文注入/AI 版本来源、`evolve` 模板/契约/端口类型词的提案、审批、拒绝与回滚。画布界面另用本地 Playwright 脚本（不随仓库分发，避免引入非标准库依赖）在离线模拟 provider 上走查模板新建/套用、节点与组参数编辑、运行轮询、产物预览、时间线槽位重排、版本只读/标签/回滚、版本 diff 对话框、存为模板与加删节点的校验联动。
+单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、后台运行状态不提前结束、apply 并发冲突与回滚、模板保存/发布限制、节点媒体模型参数透传与 usage 记录及画布 Web 接口（含版本 diff 与端口类型词接口）；`tests/test_p4_collab.py` 覆盖 P4：图差异与端口类型词父子兼容、受控图工具全链路与结构化错误、编排器 `graph` 动作循环/画布绑定/上下文注入/AI 版本来源、`evolve` 模板/契约/端口类型词的提案、审批、拒绝与回滚；`tests/test_p5_models.py` 覆盖 P5：档位元数据与媒体名录解析、Key 可用性、oct 上下文注入、按子任务选档与台账、选定规划档位生成计划及各类回退、媒体模型写入画布节点与 diff。画布界面另用本地 Playwright 脚本（不随仓库分发，避免引入非标准库依赖）在离线模拟 provider 上走查模板新建/套用、节点与组参数编辑、运行轮询、产物预览、时间线槽位重排、版本只读/标签/回滚、版本 diff 对话框、存为模板与加删节点的校验联动。
 
 ## 7 目录结构
 

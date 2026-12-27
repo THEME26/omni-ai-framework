@@ -651,6 +651,35 @@ class TestGraphRunner(RunnerBase):
             canvas.publish_template(tpl2["id"], actor_id=self.uid)
         self.assertIn("命令类能力", str(cm.exception))
 
+    def test_node_model_param_forwarded_and_recorded_in_usage(self):
+        """P5：媒体模型通过节点 params.model 选择（不限制取值），调用实际使用并记入 usage。"""
+        cid = self.make_canvas()
+        cv = canvas.get_canvas(cid, self.uid)
+        base_ver = cv["version"]
+        res = canvas.apply_ops(
+            cid,
+            self.uid,
+            cv["version"],
+            [
+                {"op": "update_node", "id": "shot1_t2i", "set_params": {"model": "happy-image-1"}},
+                {"op": "update_node", "id": "shot1_i2v", "set_params": {"model": "happywan-1.0"}},
+            ],
+            note="选择媒体模型",
+        )
+        self.assertTrue(res["validation"]["ok"], res["validation"])
+        run, nodes = self.do_run(cid)
+        self.assertEqual(run["run"]["status"], "done", nodes)
+        self.assertEqual(nodes["shot1_i2v"]["usage"].get("model"), "happywan-1.0")
+        self.assertEqual(nodes["shot1_t2i"]["usage"].get("model"), "happy-image-1")
+        self.assertTrue(
+            any(b.get("model") == "happywan-1.0" for b in self.provider.i2v_bodies),
+            self.provider.i2v_bodies,
+        )
+        self.assertNotIn("model", nodes["voice"]["usage"])
+        diff = canvas.diff_versions(cid, self.uid, base_ver, res["version"])
+        fields = {(n["id"], c["field"]) for n in diff["nodes"]["changed"] for c in n["changes"]}
+        self.assertIn(("shot1_i2v", "params.model"), fields)
+
 
 class TestCanvasWeb(RunnerBase):
     def setUp(self):

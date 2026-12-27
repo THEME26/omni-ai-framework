@@ -8,15 +8,61 @@
   "tiers": {
     "strong": {
       "provider": "dashscope",
-      "model": "qwen4-35b-a3b"
+      "model": "qwen4-35b-a3b",
+      "label": "通用强档",
+      "description": "主力推理与编排档位",
+      "tags": ["推理", "编排", "长文"],
+      "cost": 3
     },
     "mid": {
       "provider": "dashscope",
-      "model": "qwen4-35b-a3b"
+      "model": "qwen4-35b-a3b",
+      "label": "通用中档",
+      "description": "子 agent 执行与日常任务",
+      "tags": ["执行", "写作"],
+      "cost": 2
     },
     "weak": {
       "provider": "dashscope",
-      "model": "qwen4-35b-a3b"
+      "model": "qwen4-35b-a3b",
+      "label": "轻量档",
+      "description": "压缩与轻量整理",
+      "tags": ["压缩", "轻量"],
+      "cost": 1
     }
+  },
+  "media": {
+    "image": [
+      {
+        "name": "qwen-image-2.0",
+        "provider": "dashscope",
+        "model": "qwen-image-2.0",
+        "description": "文生图，约¥0.2/张",
+        "cost": 0.2
+      }
+    ],
+    "video": [
+      {
+        "name": "wan2.2-i2v-flash",
+        "provider": "dashscope",
+        "model": "wan2.2-i2v-flash",
+        "description": "图生视频快速档（默认）",
+        "cost": 0.5
+      },
+      {
+        "name": "wan2.2-i2v-plus",
+        "provider": "dashscope",
+        "model": "wan2.2-i2v-plus",
+        "description": "图生视频质量档，较贵"
+      }
+    ],
+    "audio": [
+      {
+        "name": "qwen3-tts-flash",
+        "provider": "dashscope",
+        "model": "qwen3-tts-flash",
+        "description": "语音合成，约¥0.8/万字符"
+      }
+    ]
   }
 }
