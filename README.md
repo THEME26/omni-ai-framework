@@ -70,9 +70,9 @@ python -m omni serve --port 8765
 - `--dispatch`：`auto` / `single` / `swarm`，派发建议，非硬约束。
 - 能力管理命令：`pattern`、`skill`、`mcp`、`component`、`evolve`、`call`、`export`、`import`、`workspace`、`user`。
 
-## 5 画布与模板库（P1 内核 + P2 执行器与接口 + P3 画布界面已实现；P4 AI 共编待实现）
+## 5 画布与模板库（P1 内核 + P2 执行器与接口 + P3 画布界面 + P4 AI 共编与进化已实现）
 
-设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。已实现 P1（表结构、图模型、结构校验、数据驱动规则、契约、模板与 CLI）、P2（`omni/graph_runner.py` 执行器、Web 接口、画布 CLI `plan/run/apply`，离线端到端已验证）与 P3（`omni/static/index.html` 画布工作台：节点画布、检查器、校验、时间线视图、版本与模板面板）；AI 共编（P4）尚未实现。
+设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。已实现 P1（表结构、图模型、结构校验、数据驱动规则、契约、模板与 CLI）、P2（`omni/graph_runner.py` 执行器、Web 接口、画布 CLI `plan/run/apply`，离线端到端已验证）、P3（`omni/static/index.html` 画布工作台：节点画布、检查器、校验、时间线视图、版本与模板面板）与 P4（`omni/graph_tools.py` 受控图工具与编排器 `graph` 动作、画布与任务绑定、AI 批次版本与 diff、`evolve` 对模板/契约/端口类型词的提案与回滚）。
 
 - 内核只保留与领域无关的机制：DAG 图文档、结构校验、版本快照；阶段、成片口径、规则档位、端口类型词汇与模板全部是数据，可删除、可修改。
 - 能力可声明 `ports`（端口名、类型词、`ordered` / `list`、`bind`）；未声明时由 `inputs` 与输出类型推导。4 个媒体组件已声明端口：`dashscope_t2i` 入 `prompt` 出 `image`；`dashscope_i2v` 入 `img`/`prompt` 出 `video`；`dashscope_tts` 入 `text` 出 `audio`；`compose_shots` 入有序 `videos` / `audios` / `subtitles` 出 `video`。
@@ -124,10 +124,12 @@ Web 接口沿用登录 Cookie 与 `X-Requested-With: omni` 校验头，跨用户
 | `POST /api/canvases/<id>/run` | `{scope: dirty\|nodes\|all, node_ids?, force?, max_calls?, workers?}` 启动后台运行（202）；校验有 error 时 400 并附 findings，缺 Key 时 400 `need_key` |
 | `GET /api/canvases/<id>/runs`、`GET /api/canvases/<id>/runs/<run_id>` | 运行列表；运行批次与逐节点结果（轮询用） |
 | `GET /api/canvases/<id>/plan` | 运行计划（待执行/跳过节点、分层、脏原因），不执行 |
+| `GET /api/canvases/<id>/diff?from=&to=` | 两个版本的图差异（节点/连线/组的新增、删除、字段与参数改动及文字摘要）；`from=0` 表示与空图对比 |
 | `GET /api/canvases/<id>/versions`、`/events`、`POST /rollback`、`/label`、`/delete` | 版本、事件日志、回滚、命名、删除 |
 | `POST /api/canvases/<id>/to-template` | `{name, kind?, description?, promote?}` 存为个人模板（素材参数自动剥离为 `$param.*`） |
 | `GET /api/templates`、`GET /api/templates/<id>`、`POST /api/templates/<id>/publish` | 模板列表 / 详情；管理员发布到团队库（含命令类能力会被拒绝） |
-| `GET /api/contracts` | 可用契约（官方 JSON + 库内版本） |
+| `GET /api/contracts`、`GET /api/port-types` | 可用契约（官方 JSON + 库内版本）；端口类型词表（内置 + 共享 + 个人） |
+| `POST /api/evolve`、`GET /api/evolutions`、`POST /api/evolutions/<id>/<approve\|reject\|rollback>` | 自进化提案（能力/pattern/内核/模板/契约/端口类型词）与审批/驳回/回滚 |
 
 `apply` 支持的操作：`add_node`、`update_node`（`params` 替换 / `set_params` 合并 / `unset_params` 删除）、`remove_node`（级联删连线）、`add_edge`、`remove_edge`、`set_slot`、`reorder_port`（按 `edge_ids` 完整排列重排槽位）、`set_node_group`、`set_group`、`remove_group`、`set_contract`、`set_title`。一批操作原子生效，任一失败整批不落库。
 
@@ -154,6 +156,29 @@ python -m omni canvas apply <canvas_id> --ops ops.json --expected-version 3 --ow
 - **组件元数据**：`GET /api/caps` 对组件能力附带 `ports`（`{inputs, outputs}`）与 `inputs`（`describe_inputs` 描述），供前端渲染端口与参数表单；未声明 `ports` 时仍可推导。
 - **后台运行状态**：只在全部拓扑层执行完后才离开 `running`（中间层结束仅刷新进度计数），避免界面轮询在最后一层完成前误判完成。
 
+### 5.3 AI 共编与进化（P4）
+
+编排器（oct）在 JSON 决策里新增 `{"action":"graph","tool":"…","reason":"…", …工具参数}`，统一经 `omni/graph_tools.py` 的受控工具层读写画布；AI 不能直接改库或执行任意命令，所有编辑都落为 `apply_ops` 原子批次（`source="ai"`，版本备注 `AI: <tool> — <reason>`）。
+
+| 工具 | 作用 |
+| --- | --- |
+| `list` | 列出当前用户画布；附带当前任务绑定的 `canvas_id` |
+| `read` | 读取画布指定/当前版本完整图、校验结果、逐节点状态、脏原因与最近运行 |
+| `create` | 用官方/个人模板（`template` + `values`）或给定 `graph` 新建画布，并自动绑定到当前任务 |
+| `add_node` / `remove_node` | 按能力名与可用 id 添加节点（需存在有效组件能力）；删除节点级联删边 |
+| `update_params` | 改节点参数（`params` 合并 / `replace` 替换 / `unset` 删除）以及标题、备注、能力、组；或改组参数/标题/父子关系 |
+| `connect` / `disconnect` | 连线（有序输入端口自动分配下一个槽位）与断开（按边 id 或端点匹配） |
+| `group_shots` / `rebuild_shot` | 创建/调整镜头组；改镜头组参数（`prompt` 同步到组内出图节点的字面值提示词，不覆盖 `$group.*` 引用；也可 `node_params` 单独调某成员） |
+| `run` | 按 `scope`（dirty/nodes/all）、`force`、`force_nodes`、`workers`、`max_calls`、`budget_tokens` 运行；默认同步等待并返回产物列表；缺 Key 返回带「请让用户到配置页填写 API Key」的错误 |
+| `export` | 把当前画布存为个人模板（`kind`、`description`、`promote`），或导出差分（`diff`） |
+| `diff` | 两个版本的图差异（`from`/`to`，缺省为当前版本与上一版本） |
+
+- **任务绑定与上下文**：任务状态记录 `canvas_id`；`run()` 收到需求中形如 `cv_xxxxxxxxxx` 的画布 id 时自动校验归属并绑定；需求或用户回复涉及视频/短片/分镜/配音/成片/海报/画布/工作流等媒体生产时，oct 提示词会追加“可用 `action=graph`”的提示。每步 oct 上下文注入当前画布摘要（节点/组/连线/校验/待重跑/最近运行）以及最近一次工具结果（截断至 20KB），未绑定画布时列出我的画布与可用模板。工具调用写入决策台账（`dtype="graph"`）。
+- **AI 批次版本与 diff**：模板实例化为版本 `template`、人工编辑为 `human`、AI 编辑为 `ai`、回滚为 `rollback`；`diff_graphs` 比较节点/连线/组的增删与字段/参数变化并生成中文摘要，`GET /api/canvases/<id>/diff?from=&to=` 暴露给界面；版本列表每条记录带 `Δ` 按钮，弹出「版本改动对比」对话框（新增/删除/修改计数、分区明细与旧值 → 新值）。
+- **`evolve` 扩展**：提案类型 `template` / `contract` / `port_type`（连同原有 `skill|mcp|component|pattern|kernel`）。模板与端口类型词保存为个人层，状态 `applied`，`rollback` 可恢复上一版本（首次创建则删除）；契约提案先落入 `pending`，管理员 `approve` 后才写入团队契约库（同 id 在官方版本基础上递增，不再被官方 v1 遮蔽），`rollback` 删除对应版本并退回官方版本；非法模板/契约/类型词（含循环父子关系）直接拒绝并记录原因。
+- **端口类型词汇**：新增 `port_types` 表与 `GET /api/port-types`；内置 `text/image/video/audio/json/any/asset/file`，库内类型词可声明父类型（如 `subtitle → text`），连线校验按父链兼容判断；内置名称不可覆写。
+- **提示词**：`config/roles.json` 升到 v11，oct 系统提示补充 `graph` 动作与各工具参数说明、媒体需求优先使用画布的规则，以及 `evolve` 的类型清单与契约审批说明。
+
 ## 6 测试
 
 ```bash
@@ -161,7 +186,7 @@ python -m unittest discover -s tests -p "test_*.py"
 python tests/e2e_runner.py
 ```
 
-单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、后台运行状态不提前结束、apply 并发冲突与回滚、模板保存/发布限制及画布 Web 接口。画布界面（P3）另用本地 Playwright 脚本（不随仓库分发，避免引入非标准库依赖）在离线模拟 provider 上走查模板新建/套用、节点与组参数编辑、运行轮询、产物预览、时间线槽位重排、版本只读/标签/回滚、存为模板与加删节点的校验联动。
+单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、后台运行状态不提前结束、apply 并发冲突与回滚、模板保存/发布限制及画布 Web 接口（含版本 diff 与端口类型词接口）；`tests/test_p4_collab.py` 覆盖 P4：图差异与端口类型词父子兼容、受控图工具全链路与结构化错误、编排器 `graph` 动作循环/画布绑定/上下文注入/AI 版本来源、`evolve` 模板/契约/端口类型词的提案、审批、拒绝与回滚。画布界面另用本地 Playwright 脚本（不随仓库分发，避免引入非标准库依赖）在离线模拟 provider 上走查模板新建/套用、节点与组参数编辑、运行轮询、产物预览、时间线槽位重排、版本只读/标签/回滚、版本 diff 对话框、存为模板与加删节点的校验联动。
 
 ## 7 目录结构
 
@@ -173,6 +198,7 @@ python tests/e2e_runner.py
 | `omni/auth.py` | 账号、会话与用户级 API Key（PBKDF2、Cookie 会话、Key 加密存储与轮换） |
 | `omni/canvas.py` | 节点画布：图模型、结构校验、规则引擎、契约、模板、版本快照与 apply 操作 |
 | `omni/graph_runner.py` | 画布执行器：拓扑分层、脏传播、内容哈希缓存、失败隔离、预算、按用户 Key 与运行记录 |
+| `omni/graph_tools.py` | AI 受控图工具（读图/增删节点/改参/连线/分镜/运行/存模板/diff），供编排器 `graph` 动作调用 |
 | `omni/web.py`、`omni/static/index.html`、`omni/static/login.html` | Web 服务、登录页与单页工作台 |
 | `omni/evolve.py`、`omni/vcs.py` | 自我进化：fork 内修改源码、候选审批与合并 |
 | `omni/capabilities.py`、`omni/invoke.py` | 能力注册表与组件调用 |

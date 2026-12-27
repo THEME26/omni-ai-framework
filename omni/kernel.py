@@ -68,7 +68,14 @@ class Budget:
 
 VALID_ACTIONS = (
     "answer", "propose_plan", "spawn_swarm", "evaluate", "ask_user", "deliver",
-    "use_pattern", "evolve", "call",
+    "use_pattern", "evolve", "call", "graph",
+)
+
+EVOLVE_KINDS = ("skill", "mcp", "component", "pattern", "kernel", "template", "contract", "port_type")
+
+GRAPH_TOOLS = (
+    "list", "read", "create", "add_node", "update_params", "remove_node",
+    "connect", "disconnect", "group_shots", "rebuild_shot", "run", "export", "diff",
 )
 
 
@@ -258,12 +265,20 @@ def parse_action(text: str) -> Action | None:
         aid = str(obj.get("asset_id") or "").strip()[:40]
         if not aid and isinstance(obj.get("assets"), list) and obj["assets"]:
             aid = str(obj["assets"][0]).strip()[:40]
-        if ek not in ("skill", "mcp", "component", "pattern", "kernel") or (not req and not aid):
+        if ek not in EVOLVE_KINDS or (not req and not aid):
             return None
         nm = str(obj.get("name") or "").strip()[:60]
         args = {"kind": ek, "request": req, "name": nm, "reason": reason}
         if aid:
             args["asset_id"] = aid
+        return Action(name, args)
+
+    if name == "graph":
+        tool = str(obj.get("tool") or obj.get("op") or "").strip().lower()
+        if tool not in GRAPH_TOOLS:
+            return None
+        gargs = {k: v for k, v in obj.items() if k not in ("action", "type", "tool", "op", "reason")}
+        args = {"tool": tool, "args": gargs, "reason": reason}
         return Action(name, args)
 
     if name == "call":

@@ -579,6 +579,18 @@ button.cv-find:hover{border-color:var(--accent)}
 .cv-pv-vis .txt{padding:8px 10px;font-size:11px;color:var(--sub);max-height:120px;overflow:hidden;white-space:pre-wrap;word-break:break-word;width:100%}
 .cv-pv-meta{padding:5px 8px;font-size:10.5px;color:var(--sub);display:flex;gap:6px;align-items:center;flex-wrap:wrap;line-height:1.4}
 .cv-pv-meta .spacer{flex:1}
+.cv-diff-sum{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.cv-diff-sum span{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--sub)}
+.cv-diff-sec{font-size:11px;font-weight:700;color:var(--sub);margin:12px 0 4px;letter-spacing:.02em}
+.cv-diff-row{display:flex;gap:7px;align-items:flex-start;font-size:11.5px;line-height:1.55;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);margin-top:5px;word-break:break-word}
+.cv-diff-row .dt{flex:0 0 auto;font-weight:700;width:18px;text-align:center;border-radius:4px;font-size:11px}
+.cv-diff-row.add .dt{color:var(--ok);background:var(--ok-bg)}
+.cv-diff-row.del .dt{color:var(--bad);background:var(--bad-bg)}
+.cv-diff-row.chg .dt{color:var(--warn);background:var(--warn-bg)}
+.cv-diff-row .dbody{flex:1;min-width:0}
+.cv-diff-row .dold{color:var(--bad);text-decoration:line-through;font-family:ui-monospace,Consolas,monospace;font-size:10.5px}
+.cv-diff-row .dnew{color:var(--ok);font-family:ui-monospace,Consolas,monospace;font-size:10.5px}
+.cv-diff-empty{padding:16px;text-align:center;color:var(--faint);font-size:12px}
 .cv-desc{font-size:12px;color:var(--sub);line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .cv-timeline{flex:1;min-height:0;overflow:auto;padding:18px 22px 26px}
 .cv-timeline.hidden{display:none}
@@ -1113,6 +1125,17 @@ button.cv-find:hover{border-color:var(--accent)}
       <button type="button" class="btn sm" data-close="cvRunDlg">关闭</button>
     </div>
     <div class="dv-body" id="cvRunDlgBody"></div>
+  </div>
+</dialog>
+
+<!-- 版本改动对比 -->
+<dialog id="cvDiffDlg">
+  <div class="dv">
+    <div class="dv-head">
+      <div><div class="dv-title" id="cvDiffDlgTitle">版本改动对比</div><div class="dv-meta" id="cvDiffDlgMeta"></div></div>
+      <button type="button" class="btn sm" data-close="cvDiffDlg">关闭</button>
+    </div>
+    <div class="dv-body" id="cvDiffDlgBody"></div>
   </div>
 </dialog>
 
@@ -3810,6 +3833,7 @@ function cvInspVersionsHtml() {
     if (v.label) tags.push(`<span class="cv-tag">${esc(v.label)}</span>`);
     const acts = [];
     acts.push(`<button type="button" class="cv-mini" data-cvi-act="view-ver" data-ver="${v.version}" title="只读查看该版本">看</button>`);
+    acts.push(`<button type="button" class="cv-mini" data-cvi-act="diff" data-ver="${v.version}" title="与上一版本对比改动">Δ</button>`);
     if (v.version !== cur) acts.push(`<button type="button" class="cv-mini" data-cvi-act="rollback" data-ver="${v.version}" title="回滚：以该版本内容生成新版本">↺</button>`);
     acts.push(`<button type="button" class="cv-mini" data-cvi-act="label" data-ver="${v.version}" data-label="${esc(v.label || "")}" title="设置版本标签">标</button>`);
     return `<div class="cv-ver${cls}">
@@ -4094,6 +4118,53 @@ async function cvShowRun(runId) {
     </div></div>`;
   }
   $("#cvRunDlgBody").innerHTML = html;
+}
+async function cvOpenDiff(ver) {
+  if (!cv.id) return;
+  const to = Number(ver), from = Math.max(0, to - 1);
+  const dlg = $("#cvDiffDlg");
+  $("#cvDiffDlgTitle").textContent = `版本改动对比 v${from} → v${to}`;
+  $("#cvDiffDlgMeta").textContent = "加载中…";
+  $("#cvDiffDlgBody").innerHTML = "";
+  if (!dlg.open) dlg.showModal();
+  const r = await getJSON(`/api/canvases/${encodeURIComponent(cv.id)}/diff?from=${from}&to=${to}`);
+  if (!r.ok) { $("#cvDiffDlgMeta").textContent = (r.data && r.data.error) || "加载失败"; return; }
+  const d = r.data.diff || {};
+  const meta = d.to || {};
+  $("#cvDiffDlgMeta").textContent = `v${d.to_version}${meta.source ? " · " + cvSourceLabel(meta.source) : ""}${meta.note ? " · " + meta.note : ""}${meta.created_at ? " · " + shortTime(meta.created_at) : ""}`;
+  $("#cvDiffDlgBody").innerHTML = cvDiffHtml(d);
+}
+function cvDiffHtml(d) {
+  const s = d.summary || {};
+  if (!(s.total || 0)) return `<div class="cv-diff-empty">两个版本图内容相同，没有节点 / 连线 / 参数改动。</div>`;
+  let html = `<div class="cv-diff-sum">`;
+  const labels = [["nodes_added","新增节点"],["nodes_removed","删除节点"],["nodes_changed","修改节点"],["edges_added","新增连线"],["edges_removed","删除连线"],["edges_changed","修改连线"],["groups_added","新增组"],["groups_removed","删除组"],["groups_changed","修改组"]];
+  for (const [k, label] of labels) { if (s[k]) html += `<span>${label} ${s[k]}</span>`; }
+  html += `</div>`;
+  const escv = v => (v === null || v === undefined) ? "（无）" : (typeof v === "string" ? v : JSON.stringify(v));
+  const row = (kind, mark, body) => `<div class="cv-diff-row ${kind}"><span class="dt">${mark}</span><div class="dbody">${body}</div></div>`;
+  const sec = t => `<div class="cv-diff-sec">${t}</div>`;
+  const chg = changes => (changes || []).map(c => `<div><span class="mono">${esc(c.field)}</span>: <span class="dold">${esc(escv(c.old))}</span> → <span class="dnew">${esc(escv(c.new))}</span></div>`).join("");
+  if ((d.nodes.added || []).length || (d.nodes.removed || []).length || (d.nodes.changed || []).length) {
+    html += sec("节点");
+    for (const n of d.nodes.added || []) html += row("add", "+", `<b>${esc(n.id)}</b> ${esc(n.title || "")} <span class="mono" style="color:var(--faint)">${esc(n.capability || "")}</span>`);
+    for (const n of d.nodes.removed || []) html += row("del", "−", `<b>${esc(n.id)}</b> ${esc(n.title || "")}`);
+    for (const n of d.nodes.changed || []) html += row("chg", "~", `<b>${esc(n.id)}</b> ${esc(n.title || "")}${chg(n.changes)}`);
+  }
+  if ((d.edges.added || []).length || (d.edges.removed || []).length || (d.edges.changed || []).length) {
+    html += sec("连线");
+    const efmt = e => `${esc(e.from[0])}.${esc(e.from[1])} → ${esc(e.to[0])}.${esc(e.to[1])}${e.slot !== undefined && e.slot !== null ? " · 槽位 " + e.slot : ""}`;
+    for (const e of d.edges.added || []) html += row("add", "+", `<span class="mono">${esc(e.id)}</span> ${efmt(e)}`);
+    for (const e of d.edges.removed || []) html += row("del", "−", `<span class="mono">${esc(e.id)}</span> ${efmt(e)}`);
+    for (const e of d.edges.changed || []) html += row("chg", "~", `<span class="mono">${esc(e.id)}</span>${chg(e.changes)}`);
+  }
+  if ((d.groups.added || []).length || (d.groups.removed || []).length || (d.groups.changed || []).length) {
+    html += sec("节点组");
+    for (const g of d.groups.added || []) html += row("add", "+", `<b>${esc(g.id)}</b> ${esc(g.title || "")}`);
+    for (const g of d.groups.removed || []) html += row("del", "−", `<b>${esc(g.id)}</b> ${esc(g.title || "")}`);
+    for (const g of d.groups.changed || []) html += row("chg", "~", `<b>${esc(g.id)}</b> ${esc(g.title || "")}${chg(g.changes)}`);
+  }
+  return html;
 }
 
 /* ---- edits ---- */
@@ -4583,6 +4654,7 @@ $("#cvInspBody").addEventListener("click", async e => {
     return;
   }
   if (act === "view-ver") { await cvLoadCanvas(cv.id, { version: Number(btn.dataset.ver) }); return; }
+  if (act === "diff") { cvOpenDiff(Number(btn.dataset.ver)); return; }
   if (act === "rollback") {
     const ver = Number(btn.dataset.ver);
     if (!confirm(`回滚到 v${ver}？将以 v${ver} 的内容生成一个新版本，历史不删除。`)) return;

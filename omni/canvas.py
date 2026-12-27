@@ -26,6 +26,7 @@ GRAPH_SCHEMA = 1
 LEVELS = ("error", "warn", "off")
 TEMPLATE_KINDS = ("full", "fragment")
 TEMPLATE_SCOPES = ("official", "personal", "team")
+BUILTIN_PORT_TYPES = ("text", "image", "video", "audio", "json", "any", "asset", "file")
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _PARAM_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
@@ -142,6 +143,16 @@ CREATE TABLE IF NOT EXISTS contracts (
   created_by INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   PRIMARY KEY (id, version)
+);
+
+CREATE TABLE IF NOT EXISTS port_types (
+  name TEXT NOT NULL,
+  owner_id INTEGER NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  base TEXT NOT NULL DEFAULT 'any',
+  source TEXT NOT NULL DEFAULT 'omni',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (name, owner_id)
 );
 """
 
@@ -380,6 +391,113 @@ def capability_ports(cap: dict) -> dict:
     return {"inputs": ins, "outputs": [{"name": "out", "type": out_type}]}
 
 
+# ---------------------------------------------------------------- 端口类型词汇
+
+
+def list_port_types(owner_id: int | None = None) -> list[dict]:
+    """内置类型词 + 库内类型词（共享 owner_id=0 与指定用户的个人类型词）。"""
+    out: list[dict] = [
+        {"name": t, "base": "", "description": "内置类型", "owner_id": 0, "source": "builtin"}
+        for t in BUILTIN_PORT_TYPES
+    ]
+    with store._db() as conn:
+        if owner_id is None:
+            rows = conn.execute("SELECT * FROM port_types ORDER BY owner_id, name").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM port_types WHERE owner_id=0 OR owner_id=? ORDER BY owner_id, name", (int(owner_id),)
+            ).fetchall()
+    for r in rows:
+        out.append(
+            {
+                "name": r["name"],
+                "base": r["base"],
+                "description": r["description"],
+                "owner_id": int(r["owner_id"] or 0),
+                "source": r["source"],
+            }
+        )
+    return out
+
+
+def resolve_port_types(owner_id: int | None = None) -> dict[str, str]:
+    """类型词 → 父类型（用于类型兼容判断）；内置类型不在映射里。"""
+    m: dict[str, str] = {}
+    for t in BUILTIN_PORT_TYPES:
+        m[t] = ""
+    with store._db() as conn:
+        if owner_id is None:
+            rows = conn.execute("SELECT name, base, owner_id FROM port_types ORDER BY owner_id").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT name, base, owner_id FROM port_types WHERE owner_id=0 OR owner_id=? ORDER BY owner_id",
+                (int(owner_id),),
+            ).fetchall()
+    for r in rows:
+        m[str(r["name"])] = str(r["base"] or "any")
+    return m
+
+
+def save_port_type(
+    name: str, *, base: str = "any", description: str = "", owner_id: int = 0, source: str = "omni"
+) -> dict:
+    """登记端口类型词：name 须符合类型词格式，base 须为已知类型词且不能成环。"""
+    nm = str(name or "").strip().lower()
+    if not _TYPE_RE.match(nm):
+        raise CanvasError(f"端口类型词非法: {name!r}（须小写字母开头，仅含小写字母/数字/下划线，最长 32）")
+    if nm in BUILTIN_PORT_TYPES:
+        raise CanvasError(f"端口类型词 {nm} 已内置")
+    bs = str(base or "any").strip().lower()
+    known = resolve_port_types(owner_id)
+    if bs not in known:
+        raise CanvasError(f"端口类型词的 base 未知: {bs!r}")
+    # 防止 base 链成环
+    cur, seen = bs, set()
+    while cur and cur not in BUILTIN_PORT_TYPES:
+        if cur == nm:
+            raise CanvasError(f"端口类型词 {nm} 的 base 链成环")
+        if cur in seen:
+            break
+        seen.add(cur)
+        cur = known.get(cur, "")
+    now = _now()
+    with store._db() as conn:
+        existing = conn.execute(
+            "SELECT 1 FROM port_types WHERE name=? AND owner_id=?", (nm, int(owner_id or 0))
+        ).fetchone()
+        if existing:
+            raise CanvasError(f"端口类型词已存在: {nm}")
+        conn.execute(
+            "INSERT INTO port_types(name,owner_id,description,base,source,created_at) VALUES(?,?,?,?,?,?)",
+            (nm, int(owner_id or 0), str(description or "")[:200], bs, str(source or "omni"), now),
+        )
+    return {"name": nm, "base": bs, "description": str(description or "")[:200], "owner_id": int(owner_id or 0),
+            "source": str(source or "omni")}
+
+
+def delete_port_type(name: str, owner_id: int = 0) -> bool:
+    nm = str(name or "").strip().lower()
+    with store._db() as conn:
+        cur = conn.execute("DELETE FROM port_types WHERE name=? AND owner_id=?", (nm, int(owner_id or 0)))
+    return cur.rowcount > 0
+
+
+def port_type_compatible(src: str, dst: str, type_map: dict[str, str] | None = None) -> bool:
+    """源端口类型能否接到目标端口：相等、任一方为 any/asset，或源类型沿 base 链可归到目标类型。"""
+    st, dt = str(src or "any").lower(), str(dst or "any").lower()
+    if st == dt or st in ("any", "asset") or dt in ("any", "asset"):
+        return True
+    cur = st
+    seen: set[str] = set()
+    while cur and cur not in seen:
+        seen.add(cur)
+        nxt = (type_map or {}).get(cur, "")
+        if nxt == dt:
+            return True
+        cur = nxt
+    return False
+
+
 # ---------------------------------------------------------------- 规则检查
 
 
@@ -398,7 +516,7 @@ def _check_port_type(ctx: dict, params: dict) -> list[dict]:
         if not sop or not dip:
             continue
         st, dt = sop["type"], dip["type"]
-        if st in ("any", "asset") or dt in ("any", "asset") or st == dt:
+        if port_type_compatible(st, dt, ctx.get("type_map")):
             continue
         out.append(
             {
@@ -652,17 +770,43 @@ def load_contract(ref: Any, *, version: int | None = None) -> dict:
 
 
 def save_contract(payload: dict, *, scope: str = "team", created_by: int = 0) -> dict:
-    """保存契约新版本；version 由库自增。"""
+    """保存契约新版本；version 由库自增（同 id 的官方版本也计入基线，避免覆盖官方 v1）。"""
     c = normalize_contract(payload)
     with store._db() as conn:
         row = conn.execute("SELECT MAX(version) AS mv FROM contracts WHERE id=?", (c["id"],)).fetchone()
-        c["version"] = int(row["mv"] or 0) + 1
+        base = int(row["mv"] or 0)
+        for oc in _official_contracts():
+            if oc["id"] == c["id"]:
+                base = max(base, int(oc["version"]))
+        c["version"] = base + 1
         body = {k: v for k, v in c.items() if k != "version"}
         conn.execute(
             "INSERT INTO contracts(id,name,version,scope,payload_json,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
             (c["id"], c["name"], c["version"], scope, json.dumps(body, ensure_ascii=False), int(created_by or 0), _now()),
         )
     return c
+
+
+def contract_versions(contract_id: str) -> list[int]:
+    with store._db() as conn:
+        rows = conn.execute(
+            "SELECT version FROM contracts WHERE id=? ORDER BY version", (str(contract_id),)
+        ).fetchall()
+    return [int(r["version"]) for r in rows]
+
+
+def delete_contract_version(contract_id: str, version: int) -> bool:
+    """仅当该版本是库内最新版本时删除（用于撤回 evolve 刚生成的契约候选）。"""
+    with store._db() as conn:
+        row = conn.execute(
+            "SELECT MAX(version) AS mv FROM contracts WHERE id=?", (str(contract_id),)
+        ).fetchone()
+        if int(row["mv"] or 0) != int(version):
+            return False
+        cur = conn.execute(
+            "DELETE FROM contracts WHERE id=? AND version=?", (str(contract_id), int(version))
+        )
+    return cur.rowcount > 0
 
 
 # ---------------------------------------------------------------- 校验
@@ -971,6 +1115,10 @@ def validate_graph(
                 )
 
     # 约定规则（数据驱动）
+    try:
+        type_map = resolve_port_types(owner_id)
+    except Exception:
+        type_map = {}
     ctx = {
         "g": g,
         "caps": caps,
@@ -979,6 +1127,7 @@ def validate_graph(
         "owner_id": owner_id,
         "nodes": {n["id"]: n for n in g["nodes"]},
         "groups": groups,
+        "type_map": type_map,
     }
     rule_snapshot: list[dict] = []
     for rid, rule in rules.items():
@@ -2221,3 +2370,190 @@ def publish_template(template_id: str, *, actor_id: int = 0, note: str = "") -> 
         created_by=int(actor_id or 0),
         allow_command=False,
     )
+
+
+def restore_template_version(template_id: str, prev_version: int | None, prev_description: str | None = None) -> bool:
+    """回滚模板最新版本指针：prev_version 为空或 0 时删除该模板（仅用于撤回刚创建的候选）。"""
+    with store._db() as conn:
+        row = conn.execute("SELECT * FROM templates WHERE id=?", (template_id,)).fetchone()
+        if not row:
+            return False
+        if not prev_version:
+            conn.execute("DELETE FROM template_versions WHERE template_id=?", (template_id,))
+            conn.execute("DELETE FROM templates WHERE id=?", (template_id,))
+        else:
+            conn.execute(
+                "UPDATE templates SET latest_version=?, description=COALESCE(?, description), updated_at=? WHERE id=?",
+                (int(prev_version), prev_description, _now(), template_id),
+            )
+    return True
+
+
+# ---------------------------------------------------------------- 图差异（版本对比）
+
+_MISSING = object()
+
+
+def _short_val(v: Any, limit: int = 120) -> str:
+    if v is _MISSING:
+        return "（无）"
+    s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, sort_keys=True)
+    s = s.replace("\n", " ")
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def _jval(v: Any) -> Any:
+    return None if v is _MISSING else copy.deepcopy(v)
+
+
+def _field_changes(old: dict, new: dict, fields: tuple[str, ...], *, params: bool = True) -> list[dict]:
+    """比较两个实体的标量字段与 params 键，返回字段级变化列表。"""
+    changes: list[dict] = []
+    for f in fields:
+        a, b = old.get(f, _MISSING), new.get(f, _MISSING)
+        if a != b:
+            if a is _MISSING:
+                kind = "added"
+            elif b is _MISSING:
+                kind = "removed"
+            else:
+                kind = "changed"
+            changes.append({"field": f, "kind": kind, "old": _jval(a), "new": _jval(b)})
+    if params:
+        pa, pb = old.get("params") or {}, new.get("params") or {}
+        keys = sorted(set(pa) | set(pb))
+        for k in keys:
+            a, b = pa.get(k, _MISSING), pb.get(k, _MISSING)
+            if a != b:
+                if a is _MISSING:
+                    kind = "added"
+                elif b is _MISSING:
+                    kind = "removed"
+                else:
+                    kind = "changed"
+                changes.append({"field": f"params.{k}", "kind": kind, "old": _jval(a), "new": _jval(b)})
+    return changes
+
+
+def diff_graphs(old: Any, new: Any) -> dict:
+    """节点 / 连线 / 组 / 参数级差异（供版本对比、AI 共编批次审阅）。"""
+    og = _norm_graph(old)
+    ng = _norm_graph(new)
+    on = {n["id"]: n for n in og["nodes"]}
+    nn = {n["id"]: n for n in ng["nodes"]}
+    oe = {e["id"]: e for e in og["edges"]}
+    ne = {e["id"]: e for e in ng["edges"]}
+    ogr = {g["id"]: g for g in og["groups"]}
+    ngr = {g["id"]: g for g in ng["groups"]}
+
+    def ent_ref(d: dict) -> dict:
+        return {"id": d["id"], "title": d.get("title") or "", **({"capability": d["capability"]} if "capability" in d else {})}
+
+    nodes_added = [ent_ref(nn[i]) for i in sorted(set(nn) - set(on))]
+    nodes_removed = [ent_ref(on[i]) for i in sorted(set(on) - set(nn))]
+    node_fields = ("title", "capability", "capability_version", "group", "note", "pos", "collapsed")
+    nodes_changed = []
+    for i in sorted(set(on) & set(nn)):
+        ch = _field_changes(on[i], nn[i], node_fields)
+        if ch:
+            nodes_changed.append({"id": i, "title": nn[i].get("title") or "", "changes": ch})
+
+    def edge_ref(e: dict) -> dict:
+        out = {"id": e["id"], "from": list(e["from"]), "to": list(e["to"])}
+        if e.get("slot") is not None:
+            out["slot"] = e["slot"]
+        return out
+
+    edges_added = [edge_ref(ne[i]) for i in sorted(set(ne) - set(oe))]
+    edges_removed = [edge_ref(oe[i]) for i in sorted(set(oe) - set(ne))]
+    edges_changed = []
+    for i in sorted(set(oe) & set(ne)):
+        ch = _field_changes(oe[i], ne[i], ("from", "to", "slot"), params=False)
+        if ch:
+            edges_changed.append({"id": i, "changes": ch})
+
+    def grp_ref(g: dict) -> dict:
+        return {"id": g["id"], "title": g.get("title") or ""}
+
+    groups_added = [grp_ref(ngr[i]) for i in sorted(set(ngr) - set(ogr))]
+    groups_removed = [grp_ref(ogr[i]) for i in sorted(set(ogr) - set(ngr))]
+    group_fields = ("title", "parent", "pos", "collapsed")
+    groups_changed = []
+    for i in sorted(set(ogr) & set(ngr)):
+        ch = _field_changes(ogr[i], ngr[i], group_fields)
+        if ch:
+            groups_changed.append({"id": i, "title": ngr[i].get("title") or "", "changes": ch})
+
+    summary = {
+        "nodes_added": len(nodes_added),
+        "nodes_removed": len(nodes_removed),
+        "nodes_changed": len(nodes_changed),
+        "edges_added": len(edges_added),
+        "edges_removed": len(edges_removed),
+        "edges_changed": len(edges_changed),
+        "groups_added": len(groups_added),
+        "groups_removed": len(groups_removed),
+        "groups_changed": len(groups_changed),
+    }
+    summary["total"] = sum(summary.values())
+
+    text: list[str] = []
+    for n in nodes_added:
+        text.append(f"+ 节点 {n['id']}「{n['title']}」（{n.get('capability', '')}）")
+    for n in nodes_removed:
+        text.append(f"- 节点 {n['id']}「{n['title']}」（{n.get('capability', '')}）")
+    for n in nodes_changed:
+        for c in n["changes"]:
+            text.append(f"~ 节点 {n['id']} {c['field']}: {_short_val(c['old'])} → {_short_val(c['new'])}")
+    for e in edges_added:
+        text.append(f"+ 连线 {e['id']}: {e['from'][0]}.{e['from'][1]} → {e['to'][0]}.{e['to'][1]}" + (f"（槽位 {e['slot']}）" if "slot" in e else ""))
+    for e in edges_removed:
+        text.append(f"- 连线 {e['id']}: {e['from'][0]}.{e['from'][1]} → {e['to'][0]}.{e['to'][1]}")
+    for e in edges_changed:
+        for c in e["changes"]:
+            text.append(f"~ 连线 {e['id']} {c['field']}: {_short_val(c['old'])} → {_short_val(c['new'])}")
+    for g in groups_added:
+        text.append(f"+ 节点组 {g['id']}「{g['title']}」")
+    for g in groups_removed:
+        text.append(f"- 节点组 {g['id']}「{g['title']}」")
+    for g in groups_changed:
+        for c in g["changes"]:
+            text.append(f"~ 节点组 {g['id']} {c['field']}: {_short_val(c['old'])} → {_short_val(c['new'])}")
+
+    return {
+        "nodes": {"added": nodes_added, "removed": nodes_removed, "changed": nodes_changed},
+        "edges": {"added": edges_added, "removed": edges_removed, "changed": edges_changed},
+        "groups": {"added": groups_added, "removed": groups_removed, "changed": groups_changed},
+        "summary": summary,
+        "text": text,
+    }
+
+
+def diff_versions(canvas_id: str, owner_id: int | None, from_version: int, to_version: int) -> dict:
+    """两个版本之间的图差异；from_version=0 表示与空图对比（v1 的全部新增）。"""
+    get_canvas(canvas_id, owner_id)  # 校验存在与归属
+    fv, tv = int(from_version), int(to_version)
+    if fv < 0 or tv < 1:
+        raise CanvasError("版本号非法")
+    old_graph: Any = _EMPTY_GRAPH if fv == 0 else get_canvas(canvas_id, owner_id, version=fv)["graph"]
+    new_cv = get_canvas(canvas_id, owner_id, version=tv)
+    diff = diff_graphs(old_graph, new_cv["graph"])
+    vmap = {int(v["version"]): v for v in versions(canvas_id, owner_id)}
+    info_to = vmap.get(tv) or {}
+    info_from = vmap.get(fv) or {}
+    diff.update(
+        {
+            "canvas_id": canvas_id,
+            "from_version": fv,
+            "to_version": tv,
+            "from": {"version": fv, "note": info_from.get("note") or "", "source": info_from.get("source") or ""},
+            "to": {
+                "version": tv,
+                "note": info_to.get("note") or "",
+                "source": info_to.get("source") or "",
+                "label": info_to.get("label") or "",
+                "created_at": info_to.get("created_at") or "",
+            },
+        }
+    )
+    return diff

@@ -20,9 +20,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from omni import capabilities, config as cfg, fsops, kernel, providers, store, vcs
+from omni import canvas, capabilities, config as cfg, fsops, kernel, providers, store, vcs
 
-EVOLVE_KINDS = ("skill", "mcp", "component", "pattern", "kernel")
+EVOLVE_KINDS = kernel.EVOLVE_KINDS
 _PATTERN_REVISION_WORDS = ("修订", "更新", "修改", "改为", "改成", "完善", "优化", "调整", "补充")
 _KERNEL_MAX_ROUNDS = 18
 _KERNEL_RESULT_LIMIT = 6000
@@ -147,10 +147,34 @@ def _schema_prompt(kind: str) -> str:
             "name 只写模式名本身，不带版本号、文件名或说明；"
             "正文写成可直接执行的行为规范，具体到动作与检查项，不写空泛描述，不超过 6000 字。只输出 JSON。"
         ),
+        "template": (
+            '输出格式：{"name":"模板名","kind":"full|fragment","description":"一句话说明",'
+            '"params_schema":[{"name":"参数名","type":"text|image|video|audio|asset|json|number|bool",'
+            '"required":true,"default":"可选默认值","description":"说明"}],'
+            '"graph":{"nodes":[{"id":"节点id","title":"标题","capability":"已注册组件名",'
+            '"group":"可选组id","params":{"参数":"值或 $param.参数名"}}],'
+            '"edges":[{"id":"e1","from":["节点id","输出端口"],"to":["节点id","输入端口"],"slot":0}],'
+            '"groups":[{"id":"组id","title":"组标题","params":{}}]},'
+            '"ports":{"inputs":[],"outputs":[{"name":"video","type":"video"}]}}。'
+            "节点只能引用需求/参考材料中出现的已注册组件；参数占位符写成 $param.<参数名> 并在 params_schema 声明；"
+            "有序输入端口用 slot 0..n-1。只输出 JSON。"
+        ),
+        "contract": (
+            '输出格式：{"id":"契约id（字母数字下划线连字符，小写）","name":"契约名","description":"说明",'
+            '"rules":[{"id":"规则id","check":"检查名","level":"error|warn|off","params":{}}]}。'
+            "check 只能用：port_type、unknown_param、version_drift、capability_whitelist、no_command、"
+            "output_type_present、max_nodes。params 示例：output_type_present 用 {\"types\":[\"video\"],\"terminal\":true}；"
+            "max_nodes 用 {\"max\":20}；capability_whitelist 用 {\"allow\":[\"能力名\"],\"allow_types\":[\"http\"]}；"
+            "其余为空对象。至少一条规则。只输出 JSON。"
+        ),
+        "port_type": (
+            '输出格式：{"name":"类型词（小写字母开头，仅小写字母数字下划线，最长 32 字符）",'
+            '"base":"text|image|video|audio|json|any 或已有类型词","description":"该类型承载什么数据"}。只输出 JSON。'
+        ),
     }.get(kind, "")
 
 
-def _gen_messages(kind: str, request: str, name: str) -> list[dict]:
+def _gen_messages(kind: str, request: str, name: str, source: str = "") -> list[dict]:
     sys_prompt = (
         "你是 OMNI 的能力生成器。根据需求产出一个可直接登记的 JSON 对象，不要输出任何其他文字。"
         "名称只用中英文、数字、点、下划线、连字符。内容必须具体可执行，不写泛泛描述。"
@@ -158,6 +182,9 @@ def _gen_messages(kind: str, request: str, name: str) -> list[dict]:
     user = f"需求：{request}\n"
     if name:
         user += f"指定名称：{name}\n"
+    if source:
+        snippet = source if len(source) <= 4000 else source[:4000] + f"…（共 {len(source)} 字，已截断）"
+        user += f"参考材料：\n{snippet}\n"
     user += _schema_prompt(kind)
     return [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user}]
 
@@ -301,6 +328,164 @@ def _finish_pattern_source(rec: dict, source: str, request: str, name: str) -> d
     rec["tokens"] = 0
     rec["model"] = ""
     return _finish_pattern(rec, {"name": pname, "summary": summary, "body": source}, request, name)
+
+
+# ---------- 画布向：模板 / 契约 / 端口类型词 ----------
+
+
+def _clean_contract_id(raw: Any) -> str:
+    s = str(raw or "").strip().lower()
+    s = re.sub(r"[^a-z0-9_.-]+", "-", s).strip("-.")
+    if not s:
+        s = "contract"
+    if not re.match(r"^[A-Za-z0-9]", s):
+        s = "c-" + s
+    return s[:60]
+
+
+def _finish_template(rec: dict, obj: dict, request: str, name: str, user_id: int) -> dict:
+    evo_id = rec["id"]
+    raw = obj.get("template") if isinstance(obj.get("template"), dict) else obj
+    tname = str(raw.get("name") or name or "未命名模板").strip()[:80]
+    payload = {
+        "kind": str(raw.get("kind") or "full").strip().lower(),
+        "name": tname,
+        "description": str(raw.get("description") or "").strip()[:500],
+        "params_schema": raw.get("params_schema") or [],
+        "ports": raw.get("ports") or {},
+        "graph": raw.get("graph") or {},
+    }
+    try:
+        res = canvas.validate_template(payload, owner_id=user_id or None)
+    except Exception as e:
+        res = {"ok": False, "findings": [{"level": "error", "message": f"{type(e).__name__}: {e}"}]}
+    rec["name"] = tname
+    rec["summary"] = payload["description"][:200]
+    rec["spec"] = {"template": payload}
+    if not res.get("ok"):
+        errs = [str(f.get("message") or "")[:160] for f in res.get("findings") or [] if f.get("level") == "error"]
+        rec["status"] = "rejected"
+        rec["gate"] = {"ok": False, "errors": errs or ["模板校验未通过"]}
+        rec["decided_at"] = _now()
+        _save_evolution(rec)
+        return get_evolution(evo_id)  # type: ignore[return-value]
+    # 记录保存前的个人模板版本，供回滚
+    prev: dict | None = None
+    with cfg_store_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM templates WHERE kind=? AND scope='personal' AND owner_id=? AND name=?",
+            (payload["kind"], int(user_id or 0), tname),
+        ).fetchone()
+    if row:
+        prev = {
+            "template_id": row["id"],
+            "version": int(row["latest_version"]),
+            "description": row["description"] or "",
+        }
+    try:
+        saved = canvas.save_template(
+            tname,
+            payload["kind"],
+            scope="personal",
+            owner_id=int(user_id or 0),
+            description=payload["description"],
+            graph=payload["graph"],
+            params_schema=payload["params_schema"],
+            ports=payload["ports"],
+            note=f"evolve {evo_id}: {request[:100]}",
+            created_by=int(user_id or 0),
+        )
+    except canvas.CanvasError as e:
+        rec["status"] = "rejected"
+        rec["gate"] = {"ok": False, "errors": [str(e)[:400]]}
+        rec["decided_at"] = _now()
+        _save_evolution(rec)
+        return get_evolution(evo_id)  # type: ignore[return-value]
+    warns = [str(f.get("message") or "")[:160] for f in res.get("findings") or [] if f.get("level") == "warn"]
+    rec["spec"] = {
+        "template_id": saved["id"],
+        "kind": saved["kind"],
+        "version": saved["version"],
+        "name": saved["name"],
+        "owner_id": int(user_id or 0),
+    }
+    rec["target"] = saved["id"]
+    rec["status"] = "applied"
+    rec["gate"] = {
+        "ok": True,
+        "errors": [],
+        "checks": ["schema", "template"],
+        "version": saved["version"],
+        "capabilities": res.get("capabilities") or [],
+        "warnings": warns[:5],
+        "previous": prev,
+    }
+    rec["decided_at"] = _now()
+    _save_evolution(rec)
+    return get_evolution(evo_id)  # type: ignore[return-value]
+
+
+def _finish_contract(rec: dict, obj: dict, request: str, name: str, user_id: int) -> dict:
+    evo_id = rec["id"]
+    raw = obj.get("contract") if isinstance(obj.get("contract"), dict) else obj
+    raw = dict(raw)
+    raw["id"] = _clean_contract_id(raw.get("id") or name or raw.get("name") or "contract")
+    raw.setdefault("name", name or raw["id"])
+    rules = raw.get("rules")
+    rec["name"] = str(raw.get("name") or raw["id"])[:80]
+    errs: list[str] = []
+    c: dict | None = None
+    if not isinstance(rules, list) or not rules:
+        errs.append("契约至少需要一条规则")
+    else:
+        try:
+            c = canvas.normalize_contract(raw)
+        except canvas.CanvasError as e:
+            errs.append(str(e)[:300])
+    if errs or c is None:
+        rec["status"] = "rejected"
+        rec["gate"] = {"ok": False, "errors": errs or ["契约校验未通过"]}
+        rec["decided_at"] = _now()
+        _save_evolution(rec)
+        return get_evolution(evo_id)  # type: ignore[return-value]
+    rec["summary"] = c.get("description") or ""
+    rec["spec"] = {"contract": c, "owner_id": int(user_id or 0)}
+    rec["status"] = "pending"
+    rec["gate"] = {
+        "ok": True,
+        "errors": [],
+        "checks": ["schema", "contract"],
+        "rules": len(c["rules"]),
+        "pending": "契约进入共享层需人工审批（approve）",
+    }
+    rec["decided_at"] = None
+    _save_evolution(rec)
+    return get_evolution(evo_id)  # type: ignore[return-value]
+
+
+def _finish_port_type(rec: dict, obj: dict, request: str, name: str, user_id: int) -> dict:
+    evo_id = rec["id"]
+    raw = obj.get("port_type") if isinstance(obj.get("port_type"), dict) else obj
+    nm = str(raw.get("name") or name or "").strip().lower()
+    base = str(raw.get("base") or raw.get("parent") or "any").strip().lower()
+    desc = str(raw.get("description") or "").strip()[:200]
+    rec["name"] = nm or "port_type"
+    rec["summary"] = desc
+    try:
+        saved = canvas.save_port_type(nm, base=base, description=desc, owner_id=int(user_id or 0), source="omni")
+    except canvas.CanvasError as e:
+        rec["status"] = "rejected"
+        rec["gate"] = {"ok": False, "errors": [str(e)[:300]]}
+        rec["decided_at"] = _now()
+        _save_evolution(rec)
+        return get_evolution(evo_id)  # type: ignore[return-value]
+    rec["spec"] = {"name": saved["name"], "base": saved["base"], "owner_id": int(user_id or 0)}
+    rec["target"] = f"port_type:{saved['name']}"
+    rec["status"] = "applied"
+    rec["gate"] = {"ok": True, "errors": [], "checks": ["schema", "port_type"]}
+    rec["decided_at"] = _now()
+    _save_evolution(rec)
+    return get_evolution(evo_id)  # type: ignore[return-value]
 
 
 # ---------- 源码级：fork 内自主编辑 + 门禁 + 合并 ----------
@@ -689,7 +874,7 @@ def propose(
     if kind == "pattern" and len(source) >= 20:
         return _finish_pattern_source(rec, source, request, name)
     try:
-        msgs = _gen_messages(kind, request, name)
+        msgs = _gen_messages(kind, request, name, source if kind in ("template", "contract", "port_type") else "")
         res = _call(registry, tier, complete, msgs, max_tokens=8000 if kind == "pattern" else 6000)
         rec["tokens"] = res.prompt_tokens + res.completion_tokens
         rec["model"] = res.model
@@ -709,6 +894,12 @@ def propose(
             return get_evolution(evo_id)  # type: ignore[return-value]
         if kind == "pattern":
             return _finish_pattern(rec, obj, request, name)
+        if kind == "template":
+            return _finish_template(rec, obj, request, name, int(user_id or 0))
+        if kind == "contract":
+            return _finish_contract(rec, obj, request, name, int(user_id or 0))
+        if kind == "port_type":
+            return _finish_port_type(rec, obj, request, name, int(user_id or 0))
 
         cap_name = _clean_evo_name(obj.get("name") or name, kind)
         summary = str(obj.get("summary") or obj.get("description") or "").strip()[:200]
@@ -762,12 +953,34 @@ def propose(
 
 
 def approve(evo_id: str) -> dict:
-    """内核候选在门禁通过后自动合并；保留接口用于兼容旧候选状态。"""
+    """批准候选：共享层契约候选在门禁通过后写入契约库；内核候选仍自动合并（保留兼容接口）。"""
     rec = get_evolution(evo_id)
     if not rec:
         raise cfg.ConfigError(f"候选不存在: {evo_id}")
+    if rec["kind"] == "contract":
+        if rec["status"] != "pending":
+            raise cfg.ConfigError(f"候选状态为 {rec['status']}，不可批准")
+        payload = (rec.get("spec") or {}).get("contract")
+        if not isinstance(payload, dict):
+            raise cfg.ConfigError("候选缺少契约内容")
+        try:
+            saved = canvas.save_contract(payload, scope="team", created_by=int((rec.get("spec") or {}).get("owner_id") or 0))
+        except canvas.CanvasError as e:
+            raise cfg.ConfigError(f"契约应用失败: {e}")
+        gate = dict(rec.get("gate") or {})
+        gate["ok"] = True
+        gate["applied_version"] = saved["version"]
+        gate["target"] = f"{saved['id']}@v{saved['version']}"
+        spec = dict(rec.get("spec") or {})
+        spec["contract"] = saved
+        spec["version"] = saved["version"]
+        _update_evolution(
+            evo_id, status="applied", decided_at=_now(), gate=gate, spec=spec,
+            target=f"{saved['id']}@v{saved['version']}",
+        )
+        return get_evolution(evo_id)  # type: ignore[return-value]
     if rec["kind"] != "kernel":
-        raise cfg.ConfigError("仅内核候选支持批准")
+        raise cfg.ConfigError("仅契约候选支持审批（其余配置级候选校验通过即生效）")
     if rec["status"] == "applied":
         raise cfg.ConfigError("候选已合并生效，无需批准")
     raise cfg.ConfigError(f"候选状态为 {rec['status']}，不可批准")
@@ -824,4 +1037,39 @@ def rollback(evo_id: str) -> dict:
         gate["rolled_back"] = True
         _update_evolution(evo_id, status="rolled_back", decided_at=_now(), gate=gate)
         return get_evolution(evo_id)  # type: ignore[return-value]
-    raise cfg.ConfigError("仅 kernel 与 pattern 候选支持回滚")
+    if rec["kind"] == "template":
+        spec = rec.get("spec") or {}
+        tid = str(spec.get("template_id") or "")
+        if not tid:
+            raise cfg.ConfigError("候选缺少模板 id")
+        with cfg_store_db() as conn:
+            row = conn.execute("SELECT latest_version FROM templates WHERE id=?", (tid,)).fetchone()
+        if row is not None and int(row["latest_version"]) != int(spec.get("version") or 0):
+            raise cfg.ConfigError("模板已有更新版本，无法直接回滚该候选")
+        prev = gate.get("previous") or {}
+        canvas.restore_template_version(tid, int(prev["version"]) if prev.get("version") else None, prev.get("description"))
+        gate["rolled_back"] = True
+        _update_evolution(evo_id, status="rolled_back", decided_at=_now(), gate=gate)
+        return get_evolution(evo_id)  # type: ignore[return-value]
+    if rec["kind"] == "contract":
+        spec = rec.get("spec") or {}
+        c = spec.get("contract") or {}
+        cid = str(c.get("id") or "")
+        ver = spec.get("version") or gate.get("applied_version")
+        if not cid or ver is None:
+            raise cfg.ConfigError("候选缺少已应用的契约版本")
+        if not canvas.delete_contract_version(cid, int(ver)):
+            raise cfg.ConfigError("契约已有更新版本，无法直接回滚该候选")
+        gate["rolled_back"] = True
+        _update_evolution(evo_id, status="rolled_back", decided_at=_now(), gate=gate)
+        return get_evolution(evo_id)  # type: ignore[return-value]
+    if rec["kind"] == "port_type":
+        spec = rec.get("spec") or {}
+        nm = str(spec.get("name") or "")
+        owner = int(spec.get("owner_id") or 0)
+        if not nm or not canvas.delete_port_type(nm, owner):
+            raise cfg.ConfigError("端口类型词不存在或已删除")
+        gate["rolled_back"] = True
+        _update_evolution(evo_id, status="rolled_back", decided_at=_now(), gate=gate)
+        return get_evolution(evo_id)  # type: ignore[return-value]
+    raise cfg.ConfigError("仅已生效的候选支持回滚")

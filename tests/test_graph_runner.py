@@ -791,6 +791,40 @@ class TestCanvasWeb(RunnerBase):
         self.assertEqual(code, 200)
         self.assertTrue(self.j(raw)["validation"]["ok"])
 
+        # 版本 diff：v1 → v2 只有 final 节点的 params.out 变化（P4）
+        code, _, raw = self.req("GET", f"/api/canvases/{cid}/diff?from=1&to=2", cookie=cookie)
+        self.assertEqual(code, 200, raw)
+        diff = self.j(raw)["diff"]
+        self.assertEqual(diff["from_version"], 1)
+        self.assertEqual(diff["to_version"], 2)
+        self.assertEqual(diff["summary"]["nodes_added"], 0)
+        self.assertEqual(diff["summary"]["nodes_removed"], 0)
+        self.assertEqual(diff["summary"]["nodes_changed"], 1)
+        self.assertEqual(len(diff["nodes"]["changed"]), 1)
+        ch = diff["nodes"]["changed"][0]
+        self.assertEqual(ch["id"], "final")
+        self.assertEqual([c["field"] for c in ch["changes"]], ["params.out"])
+        self.assertEqual(ch["changes"][0]["old"], "data/workspace/output/short_drama.mp4")
+        self.assertEqual(ch["changes"][0]["new"], str(self.tmp / "web_out.mp4"))
+        self.assertTrue(any("final" in line for line in diff["text"]))
+        # 缺少 from/to → 400；from=0 与空图对比（v1 全部是新增）
+        code, _, _ = self.req("GET", f"/api/canvases/{cid}/diff", cookie=cookie)
+        self.assertEqual(code, 400)
+        code, _, raw = self.req("GET", f"/api/canvases/{cid}/diff?from=0&to=1", cookie=cookie)
+        self.assertEqual(code, 200, raw)
+        d0 = self.j(raw)["diff"]
+        self.assertGreaterEqual(d0["summary"]["nodes_added"], 5)
+        self.assertEqual(d0["summary"]["nodes_changed"], 0)
+
+        # 端口类型词表：内置类型齐全且有 base 字段
+        code, _, raw = self.req("GET", "/api/port-types", cookie=cookie)
+        self.assertEqual(code, 200, raw)
+        pts = {t["name"]: t for t in self.j(raw)["port_types"]}
+        for nm in ("text", "image", "video", "audio", "any"):
+            self.assertIn(nm, pts)
+        self.assertEqual(pts["video"]["source"], "builtin")
+        self.assertEqual(pts["video"]["base"], "")
+
         # 只跑配音节点（后台线程），轮询到完成
         code, _, raw = self.req(
             "POST", f"/api/canvases/{cid}/run",
@@ -832,6 +866,8 @@ class TestCanvasWeb(RunnerBase):
         )
         self.assertEqual(code, 404)
         code, _, _ = self.req("GET", f"/api/canvases/{cid}/runs/{run_id}", cookie=bob)
+        self.assertEqual(code, 404)
+        code, _, _ = self.req("GET", f"/api/canvases/{cid}/diff?from=1&to=2", cookie=bob)
         self.assertEqual(code, 404)
 
         # 回滚到 v1

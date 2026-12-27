@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from omni import capabilities, config as cfg
-from omni import evaluator, invoke, kernel, providers, store
+from omni import canvas, evaluator, graph_tools, invoke, kernel, providers, store
 from omni.config import Registry
 
 _RECENT_ARTIFACTS = 4
@@ -362,6 +362,20 @@ def _oct_messages(
             "请重新只输出一个合法 JSON 动作；长正文交给子 agent 生成素材，再用 evolve 的 asset_id 引用，"
             "不要把长文写进 instruction。"
         )
+
+    if not st.get("canvas_id"):
+        blob = st.get("requirement") or ""
+        blob += " " + " ".join(str(r.get("text") or "") for r in (st.get("user_replies") or [])[-2:])
+        if any(k in blob for k in ("视频", "短片", "短剧", "分镜", "成片", "配音", "画布", "工作流", "海报", "音频")):
+            lines.append(
+                "提示：需求涉及图片/视频/音频等媒体生产或工作流：可先用 action=graph tool=list 查看已有画布，"
+                "或用 tool=create 从模板建画布（模板参数见下方），编辑后用 tool=run 运行；运行付费节点前先经用户同意；"
+                "成品素材可用 deliver 的 asset_id 交付。"
+            )
+    try:
+        lines.extend(graph_tools.prompt_context(st))
+    except Exception as e:  # 画布上下文失败不影响编排
+        lines.append(f"画布上下文读取失败：{type(e).__name__}: {e}")
 
     lines.append(
         f"预算参考：已用 {budget_view['spent_tokens']} / 参考 {budget_view['limit_tokens']} tokens"
@@ -870,6 +884,70 @@ def _drive(
             )
             continue
 
+        if action.name == "graph":
+            gtool = action.args["tool"]
+            gargs = action.args.get("args") or {}
+            res = graph_tools.run_tool(
+                gtool, gargs, owner_id=int(st.get("user_id") or 0), state=st
+            )
+            if res.get("canvas_id"):
+                st["canvas_id"] = res["canvas_id"]
+            # 运行产物登记为任务素材，便于后续 deliver / 子任务引用
+            if gtool == "run" and res.get("outputs"):
+                arts = st.setdefault("artifacts", [])
+                existing = {a["id"] for a in arts}
+                for o in res["outputs"]:
+                    aid = o.get("asset_id")
+                    if aid and aid not in existing:
+                        kind = "media" if o.get("type") not in ("text", "") else "tool"
+                        title = o.get("filename") or f"画布产物 {o.get('node_id') or ''}".strip()
+                        arts.append(
+                            {"id": aid, "kind": kind, "title": title, "round": step,
+                             "canvas": res.get("canvas_id") or ""}
+                        )
+                        existing.add(aid)
+            raw = json.dumps(res, ensure_ascii=False)
+            st["graph_result"] = raw if len(raw) <= 20000 else raw[:20000] + "…（截断）"
+            ok = bool(res.get("ok"))
+            brief = f"{gtool}" + (f" {res.get('canvas_id')}" if res.get("canvas_id") else "")
+            if ok:
+                if gtool == "run":
+                    r = res.get("run") or {}
+                    brief += (
+                        f" → {r.get('status')} 完成 {r.get('done')}/{r.get('total')}"
+                        f" 缓存 {r.get('cached')} 新调用 {r.get('calls')}"
+                    )
+                elif gtool == "diff":
+                    brief += f" → v{res.get('from_version')}→v{res.get('to_version')} {len(res.get('text') or [])} 处改动"
+                elif gtool == "export":
+                    t = res.get("template") or {}
+                    brief += f" → 模板「{t.get('name')}」v{t.get('version')}（{t.get('id')}）"
+                elif res.get("created"):
+                    brief += f" → 已创建 v{res.get('version')}"
+                elif res.get("version") is not None:
+                    brief += f" → v{res.get('version')}" + ("" if res.get("changed", True) else "（无变化）")
+                vb = res.get("validation") or {}
+                if vb and vb.get("ok") is False:
+                    brief += f"（校验有 {vb.get('error_count', 0)} 个错误）"
+            else:
+                brief += f" 未成功：{str(res.get('error') or 'unknown')[:160]}"
+            trail(f"第 {step} 步：graph {brief}")
+            ledger(
+                step,
+                "graph",
+                gtool,
+                brief[:300],
+                {
+                    "tool": gtool,
+                    "ok": ok,
+                    "canvas": res.get("canvas_id"),
+                    "version": res.get("version"),
+                    "error": res.get("error"),
+                    "args_keys": sorted(str(k) for k in gargs.keys())[:15],
+                },
+            )
+            continue
+
         if action.name == "evolve":
             from omni import evolve
 
@@ -900,6 +978,7 @@ def _drive(
                     registry=registry,
                     complete=judge_complete,
                     tier=roles["subagent"]["tier"],
+                    user_id=int(st.get("user_id") or 0),
                 )
                 trail(f"第 {step} 步：evolve 生成 {rec['kind']} {rec['name']} → {rec['status']}（{rec['id']}）")
                 gate_errs = (rec.get("gate") or {}).get("errors") or []
@@ -1005,8 +1084,17 @@ def run(
 
     side = Sidecar(async_mode=async_sidecar)
     budget = kernel.Budget(limit_tokens=limit, warn_ratio=float(policy["budget"]["warn_ratio"]))
+    canvas_hint = ""
+    m = re.search(r"\bcv_[0-9a-f]{10}\b", requirement)
+    if m:
+        try:
+            canvas.get_canvas(m.group(0), uid)
+            canvas_hint = m.group(0)
+        except Exception:
+            canvas_hint = ""
     st: dict = {
         "requirement": requirement,
+        "canvas_id": canvas_hint,
         "fingerprint": fp,
         "dial": dial,
         "dispatch": dispatch,
@@ -1192,6 +1280,7 @@ def _rebuild_state(t: dict) -> dict:
     pat = store.get_pattern(t.get("pattern") or "") if t.get("pattern") else None
     return {
         "requirement": t["requirement"],
+        "canvas_id": "",
         "fingerprint": t.get("fingerprint") or "",
         "dial": t.get("dial") or "standard",
         "dispatch": t.get("dispatch") or "auto",

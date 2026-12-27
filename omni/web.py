@@ -346,6 +346,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._canvas_get(path, uid)
         if path == "/api/contracts":
             return self._json(200, {"contracts": canvas.list_contracts()})
+        if path == "/api/port-types":
+            return self._json(200, {"port_types": canvas.list_port_types(uid)})
         if path == "/api/templates":
             query = path_query(self.path)
             kind = (query.get("kind") or [""])[0].strip() or None
@@ -516,6 +518,13 @@ class Handler(BaseHTTPRequestHandler):
             if sub == "plan" and len(parts) == 2:
                 scope = (path_query(self.path).get("scope") or ["dirty"])[0]
                 return self._json(200, {"plan": graph_runner.plan_run(cid, uid, scope=scope)})
+            if sub == "diff" and len(parts) == 2:
+                q = path_query(self.path)
+                fv = _opt_int((q.get("from") or [""])[0])
+                tv = _opt_int((q.get("to") or [""])[0])
+                if fv is None or tv is None:
+                    return self._json(400, {"error": "from 与 to 必填"})
+                return self._json(200, {"diff": canvas.diff_versions(cid, uid, fv, tv)})
         except canvas.CanvasNotFound:
             return self._json(404, {"error": "not found"})
         except canvas.CanvasError as e:
