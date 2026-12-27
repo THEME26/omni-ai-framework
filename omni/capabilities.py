@@ -25,6 +25,9 @@ _TRANSPORT_ALIAS = {
 }
 _COMPONENT_TYPES = ("http", "command", "prompt")
 _INPUT_NAME_RE = re.compile(r"^[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]{0,39}$")
+_PORT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_PORT_TYPE_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_PORT_BIND_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
 
 
 def _now() -> str:
@@ -106,6 +109,53 @@ def normalize_mcp(spec: dict) -> dict:
     raise ValueError(f"MCP transport 不支持: {t or '(空)'}")
 
 
+def _normalize_ports(raw: Any) -> dict | None:
+    """端口声明：{inputs:[{name,type,required?,ordered?,list?,bind?,description?}], outputs:[{name,type,description?}]}。
+
+    类型词是开放集合（text/image/video/audio/json/any/自定义小写词），这里只校验形态。
+    """
+    if raw in (None, ""):
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("ports 须为对象")
+    out: dict[str, list[dict]] = {}
+    for side in ("inputs", "outputs"):
+        items = raw.get(side) or []
+        if not isinstance(items, list):
+            raise ValueError(f"ports.{side} 须为列表")
+        norm: list[dict] = []
+        seen: set[str] = set()
+        for it in items:
+            if not isinstance(it, dict):
+                raise ValueError(f"ports.{side} 的端口须为对象")
+            name = str(it.get("name") or "").strip()
+            if not _PORT_NAME_RE.match(name):
+                raise ValueError(f"ports.{side} 端口名非法: {name!r}")
+            if name in seen:
+                raise ValueError(f"ports.{side} 端口重名: {name}")
+            seen.add(name)
+            typ = str(it.get("type") or "any").strip().lower()
+            if not _PORT_TYPE_RE.match(typ):
+                raise ValueError(f"端口 {name} 的 type 非法: {typ!r}")
+            d: dict[str, Any] = {"name": name, "type": typ}
+            if it.get("description"):
+                d["description"] = str(it["description"])[:200]
+            if side == "inputs":
+                for k in ("required", "ordered", "list"):
+                    if it.get(k):
+                        d[k] = True
+                if it.get("bind"):
+                    bind = str(it["bind"]).strip()
+                    if not _PORT_BIND_RE.match(bind):
+                        raise ValueError(f"端口 {name} 的 bind 非法: {bind!r}")
+                    d["bind"] = bind
+            norm.append(d)
+        out[side] = norm
+    if not out["inputs"] and not out["outputs"]:
+        return None
+    return {"inputs": out["inputs"], "outputs": out["outputs"]}
+
+
 def normalize_component(spec: dict, body: str = "") -> dict:
     if not isinstance(spec, dict):
         raise ValueError("组件配置须为对象")
@@ -114,6 +164,7 @@ def normalize_component(spec: dict, body: str = "") -> dict:
     if ctype not in _COMPONENT_TYPES:
         raise ValueError(f"组件 type 须为 {' / '.join(_COMPONENT_TYPES)}")
     inputs = _normalize_inputs(s.get("inputs"))
+    ports = _normalize_ports(s.get("ports"))
     max_calls = None
     if s.get("max_calls_per_task") is not None:
         max_calls = _number(s["max_calls_per_task"], "max_calls_per_task", 1, 100000)
@@ -140,6 +191,8 @@ def normalize_component(spec: dict, body: str = "") -> dict:
         out["params"] = _str_dict(params, "params")
         if inputs:
             out["inputs"] = inputs
+        if ports:
+            out["ports"] = ports
         if s.get("body") is not None:
             body_val = s.get("body")
             try:
@@ -180,6 +233,8 @@ def normalize_component(spec: dict, body: str = "") -> dict:
         }
         if inputs:
             out["inputs"] = inputs
+        if ports:
+            out["ports"] = ports
         if s.get("cwd"):
             out["cwd"] = str(s["cwd"])
         if s.get("timeout") is not None:
@@ -204,6 +259,8 @@ def normalize_component(spec: dict, body: str = "") -> dict:
     out = {"type": "prompt", "template": template}
     if inputs:
         out["inputs"] = inputs
+    if ports:
+        out["ports"] = ports
     if s.get("description"):
         out["description"] = str(s["description"])
     if max_calls is not None:

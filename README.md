@@ -70,14 +70,38 @@ python -m omni serve --port 8765
 - `--dispatch`：`auto` / `single` / `swarm`，派发建议，非硬约束。
 - 能力管理命令：`pattern`、`skill`、`mcp`、`component`、`evolve`、`call`、`export`、`import`、`workspace`、`user`。
 
-## 5 画布与模板库（设计稿，未实现）
+## 5 画布与模板库（P1 已实现：内核、校验与 CLI）
 
-节点式画布用于视频等“素材 × 结构”型创作，设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。要点如下：
+设计稿见 [`docs/画布与模板库设计.md`](docs/画布与模板库设计.md)。当前已实现 P1：表结构、图模型、结构校验、数据驱动规则、契约、模板与 CLI；执行器与 Web 接口（P2）、画布界面（P3）尚未实现。
 
-- 内核只保留与领域无关的机制：DAG 图文档、拓扑执行、内容哈希缓存、版本快照、权限与预算。
-- 阶段、成片口径、校验规则档位、端口类型词汇与模板全部是数据，可修改、可删除，也可由 `evolve` 提案。
-- 成片顺序由图中某个节点的有序输入端口决定，时间线视图只是该端口的渲染，不单独存第二份文档。
-- 编辑只标脏不自动调用；点“运行”才执行，未变化的节点复用缓存产物。
+- 内核只保留与领域无关的机制：DAG 图文档、结构校验、版本快照；阶段、成片口径、规则档位、端口类型词汇与模板全部是数据，可删除、可修改。
+- 能力可声明 `ports`（端口名、类型词、`ordered` / `list`、`bind`）；未声明时由 `inputs` 与输出类型推导。4 个媒体组件已声明端口：`dashscope_t2i` 入 `prompt` 出 `image`；`dashscope_i2v` 入 `img`/`prompt` 出 `video`；`dashscope_tts` 入 `text` 出 `audio`；`compose_shots` 入有序 `videos` / `audios` / `subtitles` 出 `video`。
+- 结构校验（error，不可关闭）：无环、节点/端口/组引用存在、必填参数由字面值 / 组参数（`$group.x`）/ 入边满足、资产只引用本人素材、模板占位符已声明且不残留。
+- 约定规则（`error / warn / off`，数据驱动，默认仅 `warn`）：端口类型不匹配、未知参数、能力版本漂移；契约可启用 `capability_whitelist`、`no_command`、`output_type_present`、`max_nodes`。示例契约 `config/contracts/video_canvas.json` 可删可改，没有契约画布照常可用。
+- 模板：`$param.<name>` 占位符在实例化时绑定（整串占位保留类型）；个人 / 团队模板存库，官方模板为 `config/templates/*.json`（示例 `short_drama_two_shots`）；团队模板不允许包含命令类能力，除非管理员显式确认。
+- 版本：每次保存生成不可变快照（`canvas_versions` + 规则快照 + 事件日志）；支持乐观并发、版本命名与回滚（回滚生成新版本，不删历史）。
+- 保存允许草稿（校验结果随保存返回）；运行 / 导出 / 存模板要求校验通过。
+
+```bash
+python -m omni canvas contracts
+python -m omni template list
+python -m omni template validate config/templates/short_drama_two_shots.json
+
+# 从官方模板实例化一本画布（owner 传用户名或 id，缺省 0）
+python -m omni canvas new --owner wbtest --template short_drama_two_shots \
+  --param shot1_prompt="雨夜街头" --param shot2_prompt="霓虹倒影" --param narration="城市醒了" \
+  --contract video_canvas
+
+python -m omni canvas show <canvas_id> --owner wbtest
+python -m omni canvas validate <canvas_id> [--contract video_canvas] [--json]   # 有 error 退出码 1
+python -m omni canvas set <canvas_id> --graph graph.json --owner wbtest --note "改镜头"
+python -m omni canvas versions <canvas_id> --owner wbtest
+python -m omni canvas rollback <canvas_id> 1 --owner wbtest
+python -m omni canvas label <canvas_id> 2 "成片 v1" --owner wbtest
+python -m omni template save my_template.json --owner wbtest [--team]
+```
+
+> 升级已有数据库后请重跑一次 `python tools/register_media_components.py`，把 `ports` 写入已注册的 4 个媒体组件（版本号 +1）。
 
 ## 6 测试
 
@@ -86,7 +110,7 @@ python -m unittest discover -s tests -p "test_*.py"
 python tests/e2e_runner.py
 ```
 
-单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离。
+单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI。
 
 ## 7 目录结构
 
@@ -96,11 +120,12 @@ python tests/e2e_runner.py
 | `omni/orchestrator.py` | oct 编排循环、暂停与恢复、主记忆写入与注入 |
 | `omni/store.py` | SQLite 存储：任务、决策、评审、主记忆、模式与能力 |
 | `omni/auth.py` | 账号、会话与用户级 API Key（PBKDF2、Cookie 会话、Key 加密存储与轮换） |
+| `omni/canvas.py` | 节点画布：图模型、结构校验、规则引擎、契约、模板与版本快照 |
 | `omni/web.py`、`omni/static/index.html`、`omni/static/login.html` | Web 服务、登录页与单页工作台 |
 | `omni/evolve.py`、`omni/vcs.py` | 自我进化：fork 内修改源码、候选审批与合并 |
 | `omni/capabilities.py`、`omni/invoke.py` | 能力注册表与组件调用 |
 | `omni/providers.py`、`omni/evaluator.py` | 模型调用与评审聚合 |
-| `config/` | 模型、角色提示词、策略配置 |
+| `config/` | 模型、角色提示词、策略配置；`contracts/` 示例契约、`templates/` 官方模板（均可删改） |
 | `tests/` | 单元测试与离线回归用例 |
 | `tools/` | 媒体合成与组件注册脚本 |
 | `docs/` | 项目理解与选型记录；[`画布与模板库设计.md`](docs/画布与模板库设计.md) 为画布设计稿 |

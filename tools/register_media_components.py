@@ -62,6 +62,10 @@ def build_specs(base_url: str = DASHSCOPE_BASE, ffmpeg: str = DEFAULT_FFMPEG) ->
                 "media_path": "output.choices.0.message.content.0.image",
                 "filename": "{{filename}}",
             },
+            "ports": {
+                "inputs": [{"name": "prompt", "type": "text", "required": True, "bind": "prompt"}],
+                "outputs": [{"name": "image", "type": "image"}],
+            },
             "max_calls_per_task": 12,
         },
     )
@@ -106,6 +110,13 @@ def build_specs(base_url: str = DASHSCOPE_BASE, ffmpeg: str = DEFAULT_FFMPEG) ->
                 "max_wait": 900,
                 "result_path": "output.video_url",
             },
+            "ports": {
+                "inputs": [
+                    {"name": "img", "type": "image", "required": True, "bind": "img"},
+                    {"name": "prompt", "type": "text", "bind": "prompt"},
+                ],
+                "outputs": [{"name": "video", "type": "video"}],
+            },
             "response": {"media_type": "video"},
             "max_calls_per_task": 12,
         },
@@ -138,6 +149,10 @@ def build_specs(base_url: str = DASHSCOPE_BASE, ffmpeg: str = DEFAULT_FFMPEG) ->
                 "media_path": "output.audio.url",
                 "filename": "{{filename}}",
             },
+            "ports": {
+                "inputs": [{"name": "text", "type": "text", "required": True, "bind": "text"}],
+                "outputs": [{"name": "audio", "type": "audio"}],
+            },
             "max_calls_per_task": 30,
         },
     )
@@ -161,6 +176,14 @@ def build_specs(base_url: str = DASHSCOPE_BASE, ffmpeg: str = DEFAULT_FFMPEG) ->
                 },
                 "out": {"default": "data/workspace/output/final_shot.mp4", "description": "输出MP4路径"},
                 "ffmpeg": {"default": ffmpeg, "description": "ffmpeg.exe路径"},
+            },
+            "ports": {
+                "inputs": [
+                    {"name": "videos", "type": "video", "required": True, "ordered": True, "bind": "manifest.videos"},
+                    {"name": "audios", "type": "audio", "ordered": True, "bind": "manifest.audios"},
+                    {"name": "subtitles", "type": "text", "ordered": True, "bind": "manifest.subtitles"},
+                ],
+                "outputs": [{"name": "video", "type": "video"}],
             },
             "timeout": 600,
             "output_file": "{{out}}",

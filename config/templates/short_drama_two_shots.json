@@ -1,0 +1,72 @@
+{
+  "id": "short_drama_two_shots",
+  "name": "竖屏两镜示例（文生图 → 图生视频 → 配音 → 成片）",
+  "kind": "full",
+  "version": 1,
+  "description": "官方示例模板：两个镜头（文生图→图生视频）加一句旁白合成成片。参数用 $param 占位，实例化后可继续改节点与连线。",
+  "params_schema": [
+    {"name": "shot1_prompt", "type": "text", "required": true, "description": "镜头 1 的画面提示词"},
+    {"name": "shot2_prompt", "type": "text", "required": true, "description": "镜头 2 的画面提示词"},
+    {"name": "shot1_motion", "type": "text", "required": false, "default": "镜头缓慢推近", "description": "镜头 1 的运动与运镜"},
+    {"name": "shot2_motion", "type": "text", "required": false, "default": "镜头缓慢横移", "description": "镜头 2 的运动与运镜"},
+    {"name": "narration", "type": "text", "required": true, "description": "旁白文本"},
+    {"name": "filename", "type": "text", "required": false, "default": "short_drama.mp4", "description": "成片文件名"}
+  ],
+  "ports": {"inputs": [], "outputs": [{"name": "video", "type": "video"}]},
+  "graph": {
+    "schema": 1,
+    "nodes": [
+      {
+        "id": "shot1_t2i",
+        "title": "镜头1 文生图",
+        "capability": "dashscope_t2i",
+        "group": "g_shot1",
+        "params": {"prompt": "$param.shot1_prompt", "filename": "shot1.png"}
+      },
+      {
+        "id": "shot1_i2v",
+        "title": "镜头1 图生视频",
+        "capability": "dashscope_i2v",
+        "group": "g_shot1",
+        "params": {"prompt": "$group.motion", "resolution": "480P"}
+      },
+      {
+        "id": "shot2_t2i",
+        "title": "镜头2 文生图",
+        "capability": "dashscope_t2i",
+        "group": "g_shot2",
+        "params": {"prompt": "$param.shot2_prompt", "filename": "shot2.png"}
+      },
+      {
+        "id": "shot2_i2v",
+        "title": "镜头2 图生视频",
+        "capability": "dashscope_i2v",
+        "group": "g_shot2",
+        "params": {"prompt": "$group.motion", "resolution": "480P"}
+      },
+      {
+        "id": "voice",
+        "title": "旁白配音",
+        "capability": "dashscope_tts",
+        "params": {"text": "$param.narration", "voice": "Cherry", "filename": "voice.wav"}
+      },
+      {
+        "id": "final",
+        "title": "成片合成",
+        "capability": "compose_shots",
+        "params": {"out": "data/workspace/output/$param.filename", "ffmpeg": "ffmpeg"}
+      }
+    ],
+    "edges": [
+      {"id": "e1", "from": ["shot1_t2i", "image"], "to": ["shot1_i2v", "img"]},
+      {"id": "e2", "from": ["shot2_t2i", "image"], "to": ["shot2_i2v", "img"]},
+      {"id": "e3", "from": ["shot1_i2v", "video"], "to": ["final", "videos"], "slot": 0},
+      {"id": "e4", "from": ["shot2_i2v", "video"], "to": ["final", "videos"], "slot": 1},
+      {"id": "e5", "from": ["voice", "audio"], "to": ["final", "audios"], "slot": 0}
+    ],
+    "groups": [
+      {"id": "g_shot1", "title": "镜头 1", "params": {"motion": "$param.shot1_motion", "duration": 5}},
+      {"id": "g_shot2", "title": "镜头 2", "params": {"motion": "$param.shot2_motion", "duration": 5}}
+    ]
+  }
+}

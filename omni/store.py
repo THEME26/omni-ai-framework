@@ -197,6 +197,9 @@ def init_db() -> None:
         from omni import auth  # 延迟导入：auth 也依赖本模块的 _db
 
         auth.ensure_schema(conn)
+        from omni import canvas  # 延迟导入：画布表（canvases / templates / contracts / node_runs）
+
+        canvas.ensure_schema(conn)
 
     try:
         os.chmod(cfg.DB_PATH, 0o600)

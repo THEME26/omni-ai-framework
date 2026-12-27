@@ -710,6 +710,281 @@ def cmd_workspace(args) -> int:
     return 2
 
 
+def _resolve_owner(ref, *, default: int = 0) -> int:
+    """把 --owner（用户名或数字 id）解析为用户 id；未给出时用 default。"""
+    if ref in (None, ""):
+        return int(default)
+    from omni import auth
+
+    s = str(ref).strip()
+    if s.isdigit():
+        return int(s)
+    row = auth.get_user_row(s)
+    if not row:
+        raise ValueError(f"用户不存在: {s}")
+    return int(row["id"])
+
+
+def _owner_arg(args) -> int | None:
+    """查看/修改类命令的归属过滤：未传 --owner 返回 None（不校验归属）。"""
+    return _resolve_owner(getattr(args, "owner", None), default=0) if getattr(args, "owner", None) not in (None, "") else None
+
+
+def _print_findings(findings) -> None:
+    for f in findings:
+        loc = f.get("node") or f.get("edge") or f.get("group") or ""
+        extra = f" @{loc}" if loc else ""
+        print(f"  [{f['level']}] {f['code']}{extra}  {f['message']}")
+
+
+def _print_canvas(cv: dict, as_json: bool = False) -> None:
+    if as_json:
+        print(json.dumps(cv, ensure_ascii=False, indent=2))
+        return
+    line = f"画布 {cv['id']}  v{cv['version']}  {cv['title']}  (owner={cv['owner_id']}"
+    if cv.get("contract_id"):
+        line += f"，契约={cv['contract_id']}@{cv.get('contract_version')}"
+    if cv.get("template_id"):
+        line += f"，模板={cv['template_id']}@{cv.get('template_version')}"
+    print(line + ")")
+    g = cv.get("graph") or {"nodes": [], "edges": [], "groups": []}
+    print(f"节点 {len(g['nodes'])}，连线 {len(g['edges'])}，节点组 {len(g['groups'])}")
+    val = cv.get("validation")
+    if val:
+        st = val.get("stats") or {}
+        print(f"校验：{'通过' if val.get('ok') else '未通过'}（错误 {st.get('errors', 0)}，提示 {st.get('warnings', 0)}）")
+        _print_findings(val.get("findings") or [])
+
+
+def cmd_canvas(args) -> int:
+    """节点画布：创建、查看、校验、版本与回滚。"""
+    from omni import canvas
+
+    store.init_db()
+    action = args.canvas_cmd
+    try:
+        if action == "new":
+            owner = _resolve_owner(getattr(args, "owner", None), default=0)
+            title = args.title or ""
+            if args.template:
+                values = {}
+                for item in args.param or []:
+                    if "=" not in item:
+                        raise canvas.CanvasError(f"--param 需要 key=value 形式: {item}")
+                    k, v = item.split("=", 1)
+                    values[k.strip()] = v
+                res = canvas.instantiate_template(args.template, values, owner_id=owner or None)
+                if not res["validation"]["ok"]:
+                    msgs = "；".join(f["message"] for f in res["validation"]["findings"] if f["level"] == "error")
+                    raise canvas.CanvasError("模板实例化校验未通过: " + msgs)
+                cv = canvas.new_canvas(
+                    owner,
+                    title or res["template"]["name"],
+                    res["graph"],
+                    contract_id=args.contract or "",
+                    template=res["template"],
+                    note=args.note or "",
+                    source="template",
+                    require_valid=args.require_valid,
+                )
+            else:
+                graph = json.loads(_read_text(args.graph)) if args.graph else None
+                cv = canvas.new_canvas(
+                    owner,
+                    title or "未命名画布",
+                    graph,
+                    contract_id=args.contract or "",
+                    note=args.note or "",
+                    require_valid=args.require_valid,
+                )
+            _print_canvas(cv, args.json)
+            return 0
+
+        if action == "list":
+            rows = canvas.list_canvases(_owner_arg(args), args.limit)
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                return 0
+            if not rows:
+                print("无画布")
+                return 0
+            for r in rows:
+                print(f"{r['id']}\tv{r['version']}\t{r['title']}\towner={r['owner_id']}\t{r['updated_at']}")
+            return 0
+
+        if action == "show":
+            oid = _owner_arg(args)
+            cv = canvas.get_canvas(args.canvas_id, oid, version=args.version)
+            cv["validation"] = canvas.canvas_validation(args.canvas_id, owner_id=oid, version=args.version)
+            _print_canvas(cv, args.json)
+            return 0
+
+        if action == "validate":
+            oid = _owner_arg(args)
+            if args.graph:
+                graph = json.loads(_read_text(args.graph))
+                val = canvas.validate_graph(graph, owner_id=oid, contract=args.contract or None)
+            elif args.canvas_id:
+                val = canvas.canvas_validation(
+                    args.canvas_id, owner_id=oid, version=args.version, contract=args.contract or None
+                )
+            else:
+                print("需要 canvas_id 或 --graph FILE", file=sys.stderr)
+                return 2
+            if args.json:
+                print(json.dumps(val, ensure_ascii=False, indent=2))
+            else:
+                st = val.get("stats") or {}
+                print(f"校验：{'通过' if val.get('ok') else '未通过'}（错误 {st.get('errors', 0)}，提示 {st.get('warnings', 0)}）")
+                _print_findings(val.get("findings") or [])
+            return 0 if val.get("ok") else 1
+
+        if action == "set":
+            oid = _owner_arg(args)
+            graph = json.loads(_read_text(args.graph))
+            cv = canvas.update_graph(
+                args.canvas_id, oid, graph, expected_version=args.expected_version, note=args.note or ""
+            )
+            _print_canvas(cv, args.json)
+            return 0
+
+        if action == "versions":
+            rows = canvas.versions(args.canvas_id, _owner_arg(args))
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                return 0
+            for r in rows:
+                label = f"  [{r['label']}]" if r.get("label") else ""
+                print(f"v{r['version']}\t{r['source']}\t{r['created_at']}{label}\t{r.get('note') or ''}")
+            return 0
+
+        if action == "rollback":
+            cv = canvas.rollback(args.canvas_id, _owner_arg(args), args.version, note=args.note or "")
+            _print_canvas(cv, args.json)
+            return 0
+
+        if action == "label":
+            canvas.label_version(args.canvas_id, _owner_arg(args), args.version, args.label)
+            print(f"已把 {args.canvas_id} v{args.version} 命名为「{args.label}」")
+            return 0
+
+        if action == "delete":
+            canvas.delete_canvas(args.canvas_id, _owner_arg(args))
+            print(f"已删除画布 {args.canvas_id}")
+            return 0
+
+        if action == "contracts":
+            rows = canvas.list_contracts()
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                return 0
+            for r in rows:
+                print(f"{r['id']}@{r['version']}\t{r['name']}\t规则 {r['rules']} 条\t{r['source']}")
+            return 0
+    except canvas.CanvasError as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    except json.JSONDecodeError as e:
+        print(f"JSON 解析失败: {e}", file=sys.stderr)
+        return 2
+    except ValueError as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    return 2
+
+
+def cmd_template(args) -> int:
+    """模板库：列表、查看、校验、保存。"""
+    from omni import canvas
+
+    store.init_db()
+    action = args.tpl_cmd
+    try:
+        if action == "list":
+            rows = canvas.list_templates(
+                owner_id=_owner_arg(args), kind=args.kind or None, scope=args.scope or None
+            )
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+                return 0
+            if not rows:
+                print("无模板")
+                return 0
+            for r in rows:
+                print(f"{r['id']}\tv{r['version']}\t{r['kind']}\t{r['scope']}\t{r['name']}")
+            return 0
+
+        if action == "show":
+            t = canvas.get_template(args.ref, owner_id=_owner_arg(args), version=args.version)
+            if not t:
+                print(f"模板不存在: {args.ref}", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(t, ensure_ascii=False, indent=2))
+                return 0
+            print(f"{t['id']}  v{t['version']}  [{t['scope']}/{t['kind']}]  {t['name']}")
+            if t.get("description"):
+                print(t["description"])
+            print(f"参数 {len(t['params_schema'])} 个，节点 {len(t['graph']['nodes'])}，能力: {', '.join(t['capabilities']) or '-'}")
+            for p in t["params_schema"]:
+                req = "必填" if p.get("required") else "可选"
+                dft = f"  默认={json.dumps(p['default'], ensure_ascii=False)}" if "default" in p else ""
+                print(f"  - {p['name']} ({p['type']}, {req}){dft}  {p.get('description') or ''}")
+            return 0
+
+        if action == "validate":
+            raw = json.loads(_read_text(args.file))
+            res = canvas.validate_template(raw, owner_id=_owner_arg(args) or None)
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                st = res.get("stats") or {}
+                print(f"模板校验：{'通过' if res.get('ok') else '未通过'}（错误 {st.get('errors', 0)}，提示 {st.get('warnings', 0)}）")
+                _print_findings(res.get("findings") or [])
+            return 0 if res.get("ok") else 1
+
+        if action == "save":
+            raw = json.loads(_read_text(args.file))
+            owner = _resolve_owner(getattr(args, "owner", None), default=0)
+            t = canvas.save_template(
+                raw.get("name") or "",
+                raw.get("kind") or "full",
+                scope="team" if args.team else "personal",
+                owner_id=owner,
+                description=raw.get("description") or "",
+                graph=raw.get("graph") or {},
+                params_schema=raw.get("params_schema") or [],
+                ports=raw.get("ports") or {},
+                note=args.note or "",
+                created_by=owner,
+                allow_command=args.allow_command,
+            )
+            if args.json:
+                print(json.dumps({k: v for k, v in t.items() if k != "validation"}, ensure_ascii=False, indent=2))
+                return 0
+            print(f"已保存模板 {t['id']} v{t['version']} [{t['scope']}/{t['kind']}] {t['name']}")
+            warns = [f for f in (t.get("validation") or {}).get("findings", []) if f["level"] == "warn"]
+            if warns:
+                _print_findings(warns)
+            return 0
+    except canvas.CanvasError as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    except json.JSONDecodeError as e:
+        print(f"JSON 解析失败: {e}", file=sys.stderr)
+        return 2
+    except ValueError as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     _setup_stdout()
     parser = argparse.ArgumentParser(prog="omni")
@@ -891,6 +1166,112 @@ def main(argv: list[str] | None = None) -> int:
     wr = wsub.add_parser("rm", help="删除文件或目录（移入 .trash）")
     wr.add_argument("path")
     wr.set_defaults(fn=cmd_workspace)
+
+    p_cv = sub.add_parser("canvas", help="节点画布：创建、查看、校验、版本与回滚")
+    cvsub = p_cv.add_subparsers(dest="canvas_cmd", required=True)
+    cn = cvsub.add_parser("new", help="新建画布（空白、--graph 文件或 --template 实例化）")
+    cn.add_argument("--title", default="")
+    cn.add_argument("--owner", default=None, help="归属用户（用户名或 id），缺省 0")
+    cn.add_argument("--contract", default="", help="契约 id（如 video_canvas）")
+    cn.add_argument("--graph", default=None, help="图 JSON 文件")
+    cn.add_argument("--template", default=None, help="模板 id 或名称")
+    cn.add_argument("--param", action="append", default=[], help="模板参数 key=value，可重复")
+    cn.add_argument("--note", default="")
+    cn.add_argument("--require-valid", action="store_true", help="校验有 error 时拒绝保存")
+    cn.add_argument("--json", action="store_true")
+    cn.set_defaults(fn=cmd_canvas)
+
+    cl = cvsub.add_parser("list", help="列出画布")
+    cl.add_argument("--owner", default=None)
+    cl.add_argument("--limit", type=int, default=100)
+    cl.add_argument("--json", action="store_true")
+    cl.set_defaults(fn=cmd_canvas)
+
+    cs = cvsub.add_parser("show", help="查看画布与校验结果")
+    cs.add_argument("canvas_id")
+    cs.add_argument("--version", type=int, default=None)
+    cs.add_argument("--owner", default=None)
+    cs.add_argument("--json", action="store_true")
+    cs.set_defaults(fn=cmd_canvas)
+
+    cvv = cvsub.add_parser("validate", help="校验画布或图文件；有 error 时退出码为 1")
+    cvv.add_argument("canvas_id", nargs="?", default=None)
+    cvv.add_argument("--graph", default=None, help="直接校验图 JSON 文件")
+    cvv.add_argument("--version", type=int, default=None)
+    cvv.add_argument("--contract", default=None)
+    cvv.add_argument("--owner", default=None)
+    cvv.add_argument("--json", action="store_true")
+    cvv.set_defaults(fn=cmd_canvas)
+
+    cset = cvsub.add_parser("set", help="用图文件替换画布内容，生成新版本")
+    cset.add_argument("canvas_id")
+    cset.add_argument("--graph", required=True)
+    cset.add_argument("--expected-version", type=int, default=None)
+    cset.add_argument("--owner", default=None)
+    cset.add_argument("--note", default="")
+    cset.add_argument("--json", action="store_true")
+    cset.set_defaults(fn=cmd_canvas)
+
+    cver = cvsub.add_parser("versions", help="列出版本")
+    cver.add_argument("canvas_id")
+    cver.add_argument("--owner", default=None)
+    cver.add_argument("--json", action="store_true")
+    cver.set_defaults(fn=cmd_canvas)
+
+    crb = cvsub.add_parser("rollback", help="回滚到指定版本（生成新版本，不删历史）")
+    crb.add_argument("canvas_id")
+    crb.add_argument("version", type=int)
+    crb.add_argument("--owner", default=None)
+    crb.add_argument("--note", default="")
+    crb.add_argument("--json", action="store_true")
+    crb.set_defaults(fn=cmd_canvas)
+
+    clb = cvsub.add_parser("label", help="给版本命名")
+    clb.add_argument("canvas_id")
+    clb.add_argument("version", type=int)
+    clb.add_argument("label")
+    clb.add_argument("--owner", default=None)
+    clb.set_defaults(fn=cmd_canvas)
+
+    cdel = cvsub.add_parser("delete", help="删除画布")
+    cdel.add_argument("canvas_id")
+    cdel.add_argument("--owner", default=None)
+    cdel.set_defaults(fn=cmd_canvas)
+
+    cct = cvsub.add_parser("contracts", help="列出可用契约")
+    cct.add_argument("--json", action="store_true")
+    cct.set_defaults(fn=cmd_canvas)
+
+    p_tpl = sub.add_parser("template", help="模板库：列表、查看、校验、保存")
+    tsub = p_tpl.add_subparsers(dest="tpl_cmd", required=True)
+    tl = tsub.add_parser("list", help="列出模板（个人、团队、官方）")
+    tl.add_argument("--owner", default=None)
+    tl.add_argument("--kind", choices=["full", "fragment"], default=None)
+    tl.add_argument("--scope", choices=["official", "personal", "team"], default=None)
+    tl.add_argument("--json", action="store_true")
+    tl.set_defaults(fn=cmd_template)
+
+    ts = tsub.add_parser("show", help="查看模板详情")
+    ts.add_argument("ref", help="模板 id 或名称")
+    ts.add_argument("--version", type=int, default=None)
+    ts.add_argument("--owner", default=None)
+    ts.add_argument("--json", action="store_true")
+    ts.set_defaults(fn=cmd_template)
+
+    tv = tsub.add_parser("validate", help="校验模板 JSON 文件；有 error 时退出码为 1")
+    tv.add_argument("file")
+    tv.add_argument("--owner", default=None)
+    tv.add_argument("--json", action="store_true")
+    tv.set_defaults(fn=cmd_template)
+
+    tsv = tsub.add_parser("save", help="保存模板 JSON 文件为个人或团队模板")
+    tsv.add_argument("file")
+    tsv.add_argument("--owner", default=None)
+    tsv.add_argument("--team", action="store_true", help="保存到团队库（管理员）")
+    tsv.add_argument("--note", default="")
+    tsv.add_argument("--allow-command", action="store_true", help="允许团队模板包含命令类能力（管理员）")
+    tsv.add_argument("--json", action="store_true")
+    tsv.set_defaults(fn=cmd_template)
 
     args = parser.parse_args(argv)
     return args.fn(args)

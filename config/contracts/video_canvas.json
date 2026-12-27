@@ -1,0 +1,27 @@
+{
+  "id": "video_canvas",
+  "name": "视频画布（示例契约）",
+  "version": 1,
+  "description": "示例契约：仅引用媒体组件与 prompt 组件，需要产出最终的 video 输出。规则全部可删可改，删掉本文件画布照常可用。",
+  "rules": [
+    {"id": "port_type_mismatch", "check": "port_type", "level": "error"},
+    {"id": "unknown_param", "check": "unknown_param", "level": "warn"},
+    {"id": "capability_version_drift", "check": "version_drift", "level": "warn"},
+    {
+      "id": "capability_whitelist",
+      "check": "capability_whitelist",
+      "level": "error",
+      "params": {
+        "allow": ["dashscope_t2i", "dashscope_i2v", "dashscope_tts", "compose_shots"],
+        "allow_types": ["prompt"]
+      }
+    },
+    {
+      "id": "output_type_present",
+      "check": "output_type_present",
+      "level": "warn",
+      "params": {"types": ["video"], "terminal": true}
+    },
+    {"id": "max_nodes", "check": "max_nodes", "level": "error", "params": {"max": 80}}
+  ]
+}
