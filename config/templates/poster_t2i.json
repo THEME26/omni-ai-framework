@@ -1,0 +1,34 @@
+{
+  "id": "poster_t2i",
+  "name": "海报文生图（单张出图）",
+  "kind": "full",
+  "version": 1,
+  "description": "单张图片模板：用文生图生成海报/封面/配图，默认 9:16 竖屏，可改尺寸（如 1024*1024 方图、2688*1536 横图）与随机种子以保证系列风格一致。",
+  "params_schema": [
+    {"name": "prompt", "type": "text", "required": true, "description": "画面提示词（主体、构图、风格、配色、文字位置）"},
+    {"name": "size", "type": "text", "required": false, "default": "1536*2688", "description": "宽*高像素，默认 1536*2688（9:16 竖屏）；方图 1024*1024、横图 2688*1536"},
+    {"name": "image_model", "type": "text", "required": false, "default": "qwen-image-2.0", "description": "文生图模型名"},
+    {"name": "seed", "type": "json", "required": false, "default": 42, "description": "随机种子，固定种子有助于系列海报风格一致"},
+    {"name": "filename", "type": "text", "required": false, "default": "poster.png", "description": "输出图片文件名"}
+  ],
+  "ports": {"inputs": [], "outputs": [{"name": "image", "type": "image"}]},
+  "graph": {
+    "schema": 1,
+    "nodes": [
+      {
+        "id": "poster",
+        "title": "海报文生图",
+        "capability": "dashscope_t2i",
+        "params": {
+          "prompt": "$param.prompt",
+          "size": "$param.size",
+          "model": "$param.image_model",
+          "seed": "$param.seed",
+          "filename": "$param.filename"
+        }
+      }
+    ],
+    "edges": [],
+    "groups": []
+  }
+}

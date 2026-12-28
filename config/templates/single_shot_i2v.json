@@ -1,0 +1,37 @@
+{
+  "id": "single_shot_i2v",
+  "name": "单镜头图生视频（文生图 → 图生视频）",
+  "kind": "full",
+  "version": 1,
+  "description": "单镜头出片模板：文生图生成首帧，再图生视频得到一段无声 MP4。适合快速试镜头或做素材片段；需要旁白/合成时改用「单镜口播成片」。",
+  "params_schema": [
+    {"name": "prompt", "type": "text", "required": true, "description": "首帧画面提示词（主体、场景、风格、构图）"},
+    {"name": "motion", "type": "text", "required": false, "default": "镜头缓慢推近", "description": "画面中主体的动作与运镜"},
+    {"name": "resolution", "type": "text", "required": false, "default": "480P", "description": "视频分辨率：480P / 720P / 1080P"},
+    {"name": "image_model", "type": "text", "required": false, "default": "qwen-image-2.0", "description": "文生图模型名"},
+    {"name": "video_model", "type": "text", "required": false, "default": "wan2.2-i2v-flash", "description": "图生视频模型名（如 wan2.2-i2v-flash / wan2.2-i2v-plus）"},
+    {"name": "image_filename", "type": "text", "required": false, "default": "single_shot.png", "description": "首帧素材文件名"}
+  ],
+  "ports": {"inputs": [], "outputs": [{"name": "video", "type": "video"}]},
+  "graph": {
+    "schema": 1,
+    "nodes": [
+      {
+        "id": "shot_t2i",
+        "title": "首帧文生图",
+        "capability": "dashscope_t2i",
+        "params": {"prompt": "$param.prompt", "model": "$param.image_model", "filename": "$param.image_filename"}
+      },
+      {
+        "id": "shot_i2v",
+        "title": "镜头图生视频",
+        "capability": "dashscope_i2v",
+        "params": {"prompt": "$param.motion", "resolution": "$param.resolution", "model": "$param.video_model"}
+      }
+    ],
+    "edges": [
+      {"id": "e1", "from": ["shot_t2i", "image"], "to": ["shot_i2v", "img"]}
+    ],
+    "groups": []
+  }
+}

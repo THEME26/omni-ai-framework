@@ -582,6 +582,72 @@ class TestTemplates(Base):
         with self.assertRaises(canvas.CanvasError):
             canvas.create_from_template(tpl["id"], {"cover": "a_missing"}, owner_id=self.uid)
 
+    def test_all_official_templates_valid_and_instantiable(self):
+        samples = {
+            "short_drama_two_shots": {"shot1_prompt": "雨夜街头", "shot2_prompt": "霓虹倒影", "narration": "城市醒了"},
+            "single_shot_i2v": {"prompt": "雨夜街头"},
+            "poster_t2i": {"prompt": "新品发布海报"},
+            "narration_single_shot": {"prompt": "桌前讲解", "narration": "大家好"},
+            "voice_clip": {"text": "大家好"},
+        }
+        files = sorted((ROOT / "config" / "templates").glob("*.json"))
+        self.assertEqual({p.stem for p in files}, set(samples))
+        for p in files:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            self.write_official("template", p.name, raw)
+            res = canvas.validate_template(raw)
+            self.assertTrue(res["ok"], f"{p.stem}: {res['findings']}")
+            self.assertEqual(res["stats"]["errors"], 0, p.stem)
+            self.assertEqual(res["stats"]["warnings"], 0, f"{p.stem}: {res['findings']}")
+            out = canvas.instantiate_template(p.stem, samples[p.stem])
+            self.assertTrue(out["validation"]["ok"], f"{p.stem}: {out['validation']['findings']}")
+            g = out["graph"]
+            self.assertNotIn("$param.", json.dumps(g, ensure_ascii=False), p.stem)
+            # 模板声明的输出端口类型应与图中未被消费的终端节点输出一致
+            used = {tuple(e["from"]) for e in g["edges"]}
+            term = set()
+            for n in g["nodes"]:
+                cap = C.get_capability("component", n["capability"])
+                for o in canvas.capability_ports(cap)["outputs"]:
+                    if (n["id"], o["name"]) not in used:
+                        term.add(o["type"])
+            self.assertEqual({o["type"] for o in raw["ports"]["outputs"]}, term, p.stem)
+
+        official = [t["id"] for t in canvas.list_templates(owner_id=self.uid, scope="official")]
+        self.assertEqual(set(official), set(samples))
+
+        # 抽查关键参数绑定与模型参数
+        poster = canvas.instantiate_template("poster_t2i", {"prompt": "海报", "size": "1024*1024", "seed": 7})["graph"]
+        pnode = poster["nodes"][0]
+        self.assertEqual(pnode["params"]["seed"], 7)
+        self.assertIsInstance(pnode["params"]["seed"], int)
+        self.assertEqual(pnode["params"]["size"], "1024*1024")
+        self.assertEqual(pnode["params"]["model"], "qwen-image-2.0")
+        self.assertEqual(pnode["params"]["filename"], "poster.png")
+
+        shot = canvas.instantiate_template(
+            "single_shot_i2v", {"prompt": "雨", "video_model": "wan2.2-i2v-plus", "resolution": "720P"}
+        )["graph"]
+        sn = {n["id"]: n for n in shot["nodes"]}
+        self.assertEqual(sn["shot_i2v"]["params"]["model"], "wan2.2-i2v-plus")
+        self.assertEqual(sn["shot_i2v"]["params"]["resolution"], "720P")
+        self.assertEqual(sn["shot_t2i"]["params"]["model"], "qwen-image-2.0")
+
+        nar = canvas.instantiate_template(
+            "narration_single_shot",
+            {"prompt": "讲解", "narration": "正文", "filename": "ep1.mp4", "voice": "Ethan"},
+        )["graph"]
+        nn = {n["id"]: n for n in nar["nodes"]}
+        self.assertEqual(nn["final"]["params"]["out"], "data/workspace/output/ep1.mp4")
+        self.assertEqual(nn["voice"]["params"]["voice"], "Ethan")
+        self.assertEqual(nn["voice"]["params"]["text"], "正文")
+        self.assertEqual(sorted(e["slot"] for e in nar["edges"] if e["to"][1] == "videos"), [0])
+        self.assertEqual(sorted(e["slot"] for e in nar["edges"] if e["to"][1] == "audios"), [0])
+
+        clip = canvas.get_template("voice_clip")
+        self.assertEqual((clip["scope"], clip["kind"]), ("official", "fragment"))
+        self.assertEqual([o["type"] for o in clip["ports"]["outputs"]], ["audio"])
+
 
 class TestCanvasCLI(Base):
     def setUp(self):

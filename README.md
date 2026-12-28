@@ -107,7 +107,7 @@ python -m omni serve --port 8765
 - 能力可声明 `ports`（端口名、类型词、`ordered` / `list`、`bind`）；未声明时由 `inputs` 与输出类型推导。4 个媒体组件已声明端口：`dashscope_t2i` 入 `prompt` 出 `image`；`dashscope_i2v` 入 `img`/`prompt` 出 `video`；`dashscope_tts` 入 `text` 出 `audio`；`compose_shots` 入有序 `videos` / `audios` / `subtitles` 出 `video`。
 - 结构校验（error，不可关闭）：无环、节点/端口/组引用存在、必填参数由字面值 / 组参数（`$group.x`）/ 入边满足、资产只引用本人素材、模板占位符已声明且不残留。
 - 约定规则（`error / warn / off`，数据驱动，默认仅 `warn`）：端口类型不匹配、未知参数、能力版本漂移；契约可启用 `capability_whitelist`、`no_command`、`output_type_present`、`max_nodes`。示例契约 `config/contracts/video_canvas.json` 可删可改，没有契约画布照常可用。
-- 模板：`$param.<name>` 占位符在实例化时绑定（整串占位保留类型）；个人 / 团队模板存库，官方模板为 `config/templates/*.json`（示例 `short_drama_two_shots`）；团队模板不允许包含命令类能力，除非管理员显式确认。
+- 模板：`$param.<name>` 占位符在实例化时绑定（整串占位保留类型）；个人 / 团队模板存库，官方模板为 `config/templates/*.json`（新增文件即生效，无需重启）；团队模板不允许包含命令类能力，除非管理员显式确认。仓库内置 5 个官方模板：`short_drama_two_shots`（两镜短剧整片）、`single_shot_i2v`（单镜头图生视频）、`poster_t2i`（海报文生图）、`narration_single_shot`（单镜口播成片）、`voice_clip`（口播配音子图片段）。
 - 版本：每次保存生成不可变快照（`canvas_versions` + 规则快照 + 事件日志）；支持乐观并发、版本命名与回滚（回滚生成新版本，不删历史）。
 - 保存允许草稿（校验结果随保存返回）；运行 / 导出 / 存模板要求校验通过。
 

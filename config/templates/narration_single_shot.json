@@ -1,0 +1,61 @@
+{
+  "id": "narration_single_shot",
+  "name": "单镜口播成片（文生图 → 图生视频 → 配音 → 合成）",
+  "kind": "full",
+  "version": 1,
+  "description": "口播类短视频模板：一个镜头（文生图→图生视频）加一段口播配音，本地合成带声音的 MP4。适合资讯口播、知识讲解、产品介绍等。",
+  "params_schema": [
+    {"name": "prompt", "type": "text", "required": true, "description": "画面提示词（口播背景或主体画面）"},
+    {"name": "motion", "type": "text", "required": false, "default": "镜头缓慢推近", "description": "画面动作与运镜"},
+    {"name": "narration", "type": "text", "required": true, "description": "口播文案（将合成到画面）"},
+    {"name": "voice", "type": "text", "required": false, "default": "Cherry", "description": "配音音色，如 Cherry、Ethan、Serena"},
+    {"name": "language_type", "type": "text", "required": false, "default": "Chinese", "description": "配音语言类型"},
+    {"name": "resolution", "type": "text", "required": false, "default": "480P", "description": "视频分辨率：480P / 720P / 1080P"},
+    {"name": "image_model", "type": "text", "required": false, "default": "qwen-image-2.0", "description": "文生图模型名"},
+    {"name": "video_model", "type": "text", "required": false, "default": "wan2.2-i2v-flash", "description": "图生视频模型名"},
+    {"name": "image_filename", "type": "text", "required": false, "default": "narration_frame.png", "description": "首帧素材文件名"},
+    {"name": "audio_filename", "type": "text", "required": false, "default": "narration.wav", "description": "配音素材文件名"},
+    {"name": "filename", "type": "text", "required": false, "default": "narration_shot.mp4", "description": "成片文件名（输出到 data/workspace/output/）"}
+  ],
+  "ports": {"inputs": [], "outputs": [{"name": "video", "type": "video"}]},
+  "graph": {
+    "schema": 1,
+    "nodes": [
+      {
+        "id": "frame_t2i",
+        "title": "画面文生图",
+        "capability": "dashscope_t2i",
+        "params": {"prompt": "$param.prompt", "model": "$param.image_model", "filename": "$param.image_filename"}
+      },
+      {
+        "id": "shot_i2v",
+        "title": "画面图生视频",
+        "capability": "dashscope_i2v",
+        "params": {"prompt": "$param.motion", "resolution": "$param.resolution", "model": "$param.video_model"}
+      },
+      {
+        "id": "voice",
+        "title": "口播配音",
+        "capability": "dashscope_tts",
+        "params": {
+          "text": "$param.narration",
+          "voice": "$param.voice",
+          "language_type": "$param.language_type",
+          "filename": "$param.audio_filename"
+        }
+      },
+      {
+        "id": "final",
+        "title": "成片合成",
+        "capability": "compose_shots",
+        "params": {"out": "data/workspace/output/$param.filename", "ffmpeg": "ffmpeg"}
+      }
+    ],
+    "edges": [
+      {"id": "e1", "from": ["frame_t2i", "image"], "to": ["shot_i2v", "img"]},
+      {"id": "e2", "from": ["shot_i2v", "video"], "to": ["final", "videos"], "slot": 0},
+      {"id": "e3", "from": ["voice", "audio"], "to": ["final", "audios"], "slot": 0}
+    ],
+    "groups": []
+  }
+}

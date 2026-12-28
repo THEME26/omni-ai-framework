@@ -1,0 +1,32 @@
+{
+  "id": "voice_clip",
+  "name": "口播配音片段（语音合成）",
+  "kind": "fragment",
+  "version": 1,
+  "description": "子图模板：输入一段文案与音色，只做语音合成得到音频素材。可单独使用，也可作为镜头配音片段放进已有工作流。",
+  "params_schema": [
+    {"name": "text", "type": "text", "required": true, "description": "需要朗读的口播文案"},
+    {"name": "voice", "type": "text", "required": false, "default": "Cherry", "description": "音色，如 Cherry、Ethan、Serena"},
+    {"name": "language_type", "type": "text", "required": false, "default": "Chinese", "description": "语言类型"},
+    {"name": "filename", "type": "text", "required": false, "default": "voice.wav", "description": "音频素材文件名"}
+  ],
+  "ports": {"inputs": [], "outputs": [{"name": "audio", "type": "audio"}]},
+  "graph": {
+    "schema": 1,
+    "nodes": [
+      {
+        "id": "voice",
+        "title": "口播配音",
+        "capability": "dashscope_tts",
+        "params": {
+          "text": "$param.text",
+          "voice": "$param.voice",
+          "language_type": "$param.language_type",
+          "filename": "$param.filename"
+        }
+      }
+    ],
+    "edges": [],
+    "groups": []
+  }
+}
