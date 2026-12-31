@@ -2127,7 +2127,7 @@ def build_rule_digest(items: list[dict], stats: dict, digest_date: str, win_star
 
     if supp:
         lines += ["", "## 六、近期重点回顾（近 7 天补充）" if fresh else "## 二、近期重点回顾（近 7 天精选）", ""]
-        lines.append(f"*窗口内新发仅 {n} 条，以下为窗口结束前 7 天内各公司值得关注的动态（括号内为实际发布时间），供衔接阅读：*")
+        lines.append(f"窗口内新发仅 {n} 条，以下为窗口结束前 7 天内各公司值得关注的动态（括号内为实际发布时间），供衔接阅读：")
         lines.append("")
         for it in _pick_top(supp, 14):
             lines.append(_format_item_line(it, show_date=True))

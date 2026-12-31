@@ -888,6 +888,7 @@ function renderMd(md){
     t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
     t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    t = t.replace(/\*([^*]+)\*/g, "<em>$1</em>");
     return t;
   };
   let html = "", inUl = false, inOl = false;
@@ -895,8 +896,11 @@ function renderMd(md){
     if(inUl){ html += "</ul>"; inUl = false; }
     if(inOl){ html += "</ol>"; inOl = false; }
   };
+  let skippedTitle = false, skippedWin = false;
   for(const raw of lines){
     const ln = raw.trim();
+    if(!skippedTitle && /^#\s+/.test(ln)){ skippedTitle = true; continue; }
+    if(!skippedWin && ln.indexOf("统计窗口")===0){ skippedWin = true; continue; }
     const escaped = esc(ln);
     if(!ln || /^-{3,}$/.test(ln)){ closeLists(); continue; }
     let m;
