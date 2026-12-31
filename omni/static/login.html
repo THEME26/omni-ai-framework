@@ -62,7 +62,8 @@ input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
     <div class="brand">OMNI</div>
     <div class="head">
       <h1>登录</h1>
-      <p class="sub">使用账号密码进入工作台</p>
+      <p class="sub">使用账号密码进入 omni 工作台</p>
+      <p class="sub" style="margin-top:6px"><a href="/" style="color:var(--accent);text-decoration:none">← 返回 AI 公司动向门户</a></p>
     </div>
     <label>用户名
       <input id="username" name="username" autocomplete="username" maxlength="64" autofocus>
@@ -95,7 +96,11 @@ $("#loginForm").addEventListener("submit", async e => {
     });
     let data = {};
     try { data = await r.json(); } catch (_) {}
-    if (r.ok && data.user) { location.replace("/"); return; }
+    if (r.ok && data.user) {
+      const nxt = new URLSearchParams(location.search).get("next") || "/omni";
+      location.replace(nxt.startsWith("/") && !nxt.startsWith("//") ? nxt : "/omni");
+      return;
+    }
     err.textContent = data.error || ("登录失败（" + r.status + "）");
     $("#password").value = "";
     $("#password").focus();

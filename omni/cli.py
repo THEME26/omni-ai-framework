@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from omni import capabilities, config as cfg
-from omni import collect, evolve, feed, invoke, orchestrator, store, tokens, workspace
+from omni import collect, evolve, feed, intel, invoke, orchestrator, store, tokens, workspace
 
 
 def _setup_stdout() -> None:
@@ -1356,6 +1356,49 @@ def cmd_token(args) -> int:
     return 2
 
 
+def cmd_intel(args) -> int:
+    try:
+        sub = args.intel_cmd
+        if sub == "stats":
+            ov = intel.overview()
+            if args.json:
+                print(json.dumps(ov, ensure_ascii=False, indent=2))
+            else:
+                st = ov["stats"]
+                print(f"AI 情报库: {ov['db']}  总条数={st['total']}  覆盖公司={st['companies']}  近7天={st['week']}  官方来源={st['official']}")
+                for c in ov["companies"]:
+                    if c["count"]:
+                        print(f"  {c['slug']:<14} {c['name_zh']:<18} {c['count']:>4} 条")
+            return 0
+        if sub == "sync":
+            ids = args.source or None
+            res = intel.sync_sources(ids, include_disabled=args.all_sources, timeout=args.timeout)
+            print(json.dumps({k: res.get(k) for k in ("ok", "sources", "succeeded", "failed", "inserted", "updated", "duplicates")}, ensure_ascii=False))
+            for r in res.get("results", []):
+                line = f"  {'OK' if r.get('ok') else 'ERR'} {r.get('name')}: 新增 {r.get('inserted', 0)}"
+                if r.get("error"):
+                    line += f"  ({r['error']})"
+                print(line)
+            return 0 if res.get("ok") else 1
+        if sub == "ingest":
+            raw = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+            payload = json.loads(raw)
+            rep = intel.ingest_payload(payload, default_company=args.company or "", default_source=args.source or "")
+            print(json.dumps({k: rep[k] for k in ("ok", "received", "inserted", "updated", "duplicates", "rejected")}, ensure_ascii=False))
+            return 0
+        if sub == "list":
+            res = intel.list_items(company=args.company or "", category=args.category or "", q=args.q or "",
+                                   page_size=args.limit, sort="latest")
+            for it in res["items"]:
+                print(f"{it['published_at'][:10]}  [{it['company_slug']}] [{it['category']}] {it['title']}\n    {it['url']}")
+            print(f"共 {res['total']} 条")
+            return 0
+    except (intel.IntelError, ValueError, OSError) as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     _setup_stdout()
     parser = argparse.ArgumentParser(prog="omni")
@@ -1840,6 +1883,29 @@ def main(argv: list[str] | None = None) -> int:
     tr.add_argument("ref")
     tr.add_argument("--owner", default=None)
     tr.set_defaults(fn=cmd_token)
+
+    # ---- AI 情报库（intel）----
+    p_intel = sub.add_parser("intel", help="AI 公司动向与公告库：查看统计 / 手动同步 / 导入记录 / 查询")
+    isub = p_intel.add_subparsers(dest="intel_cmd", required=True)
+    ist = isub.add_parser("stats", help="情报库概览统计")
+    ist.add_argument("--json", action="store_true")
+    ist.set_defaults(fn=cmd_intel)
+    isy = isub.add_parser("sync", help="手动拉取数据源写入 intel.db（不创建定时任务）")
+    isy.add_argument("--source", action="append", help="指定数据源 id 或名称，可重复；缺省拉取全部启用源")
+    isy.add_argument("--all-sources", action="store_true", help="包含已停用的数据源")
+    isy.add_argument("--timeout", type=float, default=25.0)
+    isy.set_defaults(fn=cmd_intel)
+    ii = isub.add_parser("ingest", help="从 JSON 文件或标准输入(-)导入记录")
+    ii.add_argument("file")
+    ii.add_argument("--company", default="")
+    ii.add_argument("--source", default="")
+    ii.set_defaults(fn=cmd_intel)
+    il = isub.add_parser("list", help="列出情报")
+    il.add_argument("--company", default="")
+    il.add_argument("--category", default="")
+    il.add_argument("--q", default="")
+    il.add_argument("--limit", type=int, default=20)
+    il.set_defaults(fn=cmd_intel)
 
     args = parser.parse_args(argv)
     return args.fn(args)

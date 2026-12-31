@@ -318,9 +318,12 @@ class TestAuthWeb(Base):
         return sc.split(";", 1)[0]
 
     def test_login_required_and_redirects(self):
-        code, hdrs, _ = self.req("GET", "/")
+        code, hdrs, raw = self.req("GET", "/")
+        self.assertEqual(code, 200)
+        self.assertIn(b'id="app"', raw)
+        code, hdrs, _ = self.req("GET", "/omni")
         self.assertEqual(code, 302)
-        self.assertEqual(hdrs.get("Location"), "/login")
+        self.assertEqual(hdrs.get("Location"), "/login?next=/omni")
         code, _h, raw = self.req("GET", "/login")
         self.assertEqual(code, 200)
         self.assertIn("登录", raw.decode("utf-8"))
@@ -346,9 +349,14 @@ class TestAuthWeb(Base):
         self.assertNotIn("password_hash", json.dumps(me))
         code, hdrs, _ = self.req("GET", "/", cookie=cookie)
         self.assertEqual(code, 200)
+        code, hdrs, _ = self.req("GET", "/omni", cookie=cookie)
+        self.assertEqual(code, 200)
         code, hdrs, _ = self.req("GET", "/login", cookie=cookie)
         self.assertEqual(code, 302)
-        self.assertEqual(hdrs.get("Location"), "/")
+        self.assertEqual(hdrs.get("Location"), "/omni")
+        code, hdrs, _ = self.req("GET", "/login?next=//evil.example", cookie=cookie)
+        self.assertEqual(code, 302)
+        self.assertEqual(hdrs.get("Location"), "/omni")
 
         code, _h, _raw = self.req("POST", "/api/auth/logout", {}, cookie=cookie)
         self.assertEqual(code, 200)

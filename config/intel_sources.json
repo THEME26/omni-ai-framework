@@ -1,0 +1,300 @@
+[
+  {
+    "id": "src_openai_news",
+    "name": "OpenAI 官方新闻",
+    "company_slug": "openai",
+    "kind": "rss",
+    "url": "https://openai.com/news/rss.xml",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 25
+    }
+  },
+  {
+    "id": "src_anthropic_news",
+    "name": "Anthropic 官方新闻",
+    "company_slug": "anthropic",
+    "kind": "sitemap",
+    "url": "https://www.anthropic.com/sitemap.xml",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "url_regex": "https://www\\.anthropic\\.com/news/(?!announcements/?$|policy/?$|features/?$|research/?$|product/?$|engineering/?$)[a-z0-9-]{10,}/?$",
+      "limit": 20,
+      "fetch_details": true,
+      "workers": 4
+    }
+  },
+  {
+    "id": "src_deepseek_news",
+    "name": "DeepSeek 官方公告与发布",
+    "company_slug": "deepseek",
+    "kind": "sitemap",
+    "url": "https://api-docs.deepseek.com/sitemap.xml",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "url_filter": "/news/news",
+      "limit": 15,
+      "fetch_details": true,
+      "workers": 4,
+      "date_slug_regex": "news(\\d{2})(\\d{2})(\\d{2})"
+    }
+  },
+  {
+    "id": "src_kimi_changelog",
+    "name": "月之暗面 Kimi 平台变更日志",
+    "company_slug": "moonshot",
+    "kind": "markdown",
+    "url": "https://platform.moonshot.cn/docs/changelog.md",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "mode": "subheading",
+      "limit": 20,
+      "canonical_url": "https://platform.moonshot.cn/docs/changelog"
+    }
+  },
+  {
+    "id": "src_zhipu_releases",
+    "name": "智谱 GLM 模型与产品发布记录",
+    "company_slug": "zhipu",
+    "kind": "markdown",
+    "url": "https://docs.bigmodel.cn/cn/update/new-releases.md",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "mode": "bold_title",
+      "limit": 20,
+      "canonical_url": "https://docs.bigmodel.cn/cn/update/new-releases"
+    }
+  },
+  {
+    "id": "src_minimax_models",
+    "name": "MiniMax 官方模型发布",
+    "company_slug": "minimax",
+    "kind": "markdown",
+    "url": "https://platform.minimaxi.com/docs/release-notes.md",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "mode": "date_heading",
+      "limit": 15,
+      "canonical_url": "https://platform.minimaxi.com/docs/release-notes"
+    }
+  },
+  {
+    "id": "src_doubao_models",
+    "name": "火山方舟模型发布公告（豆包）",
+    "company_slug": "bytedance",
+    "kind": "markdown",
+    "url": "https://docs.volcengine.com/docs/zh/ark/model-release-announcement.md",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "mode": "table",
+      "limit": 25,
+      "row_filter": [
+        "字节跳动",
+        "doubao"
+      ],
+      "canonical_url": "https://ark.volcengine.com/region:cn-beijing/docs/model-release-announcement",
+      "page_url": "https://ark.volcengine.com/region:cn-beijing/docs/model-release-announcement"
+    }
+  },
+  {
+    "id": "src_doubao_product_updates",
+    "name": "火山方舟产品更新公告（豆包）",
+    "company_slug": "bytedance",
+    "kind": "markdown",
+    "url": "https://docs.volcengine.com/docs/zh/ark/product-update-announcements.md",
+    "enabled": true,
+    "category": "product",
+    "config": {
+      "mode": "table",
+      "limit": 10,
+      "canonical_url": "https://ark.volcengine.com/region:cn-beijing/docs/product-update-announcements",
+      "page_url": "https://ark.volcengine.com/region:cn-beijing/docs/product-update-announcements"
+    }
+  },
+  {
+    "id": "src_tencent_community",
+    "name": "腾讯混元官方社区动态",
+    "company_slug": "tencent",
+    "kind": "html",
+    "url": "https://science.tencent.com/dayanAI4S/news/",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "selector": "a",
+      "link_filter": [
+        "mp.weixin.qq.com/s/",
+        "hunyuan.tencent.com/"
+      ],
+      "text_include": [
+        "发布",
+        "开源",
+        "Hy",
+        "混元"
+      ],
+      "limit": 15
+    }
+  },
+  {
+    "id": "src_deepmind_blog",
+    "name": "Google DeepMind 官方博客",
+    "company_slug": "google",
+    "kind": "rss",
+    "url": "https://deepmind.google/blog/rss.xml",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 20
+    }
+  },
+  {
+    "id": "src_google_ai",
+    "name": "Google AI 官方博客",
+    "company_slug": "google",
+    "kind": "rss",
+    "url": "https://blog.google/technology/ai/rss/",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 20
+    }
+  },
+  {
+    "id": "src_meta_newsroom",
+    "name": "Meta Newsroom（AI/Muse 动态）",
+    "company_slug": "meta",
+    "kind": "rss",
+    "url": "https://about.fb.com/news/feed/",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 30,
+      "keywords": [
+        "muse",
+        "llama",
+        " ai ",
+        "ai ",
+        "ai,",
+        "ai-powered",
+        "ai glasses",
+        "smart glasses",
+        "superintelligence",
+        "meta ai"
+      ]
+    }
+  },
+  {
+    "id": "src_qwen_blog",
+    "name": "通义千问 Qwen 官方博客",
+    "company_slug": "qwen",
+    "kind": "rss",
+    "url": "https://qwenlm.github.io/blog/index.xml",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 15
+    }
+  },
+  {
+    "id": "src_huggingface_blog",
+    "name": "Hugging Face 官方博客",
+    "company_slug": "huggingface",
+    "kind": "rss",
+    "url": "https://huggingface.co/blog/feed.xml",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 20
+    }
+  },
+  {
+    "id": "src_nvidia_blog",
+    "name": "NVIDIA 官方博客",
+    "company_slug": "nvidia",
+    "kind": "rss",
+    "url": "https://blogs.nvidia.com/feed/",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 15
+    }
+  },
+  {
+    "id": "src_stability_news",
+    "name": "Stability AI 官方动态",
+    "company_slug": "stability",
+    "kind": "rss",
+    "url": "https://stability.ai/news-updates/rss.xml",
+    "enabled": true,
+    "category": "",
+    "config": {
+      "limit": 10
+    }
+  },
+  {
+    "id": "src_mistral_hf",
+    "name": "Mistral AI 官方模型权重（HF）",
+    "company_slug": "mistral",
+    "kind": "hf_models",
+    "url": "https://huggingface.co/api/models?author=mistralai&sort=createdAt&direction=-1&limit=15",
+    "enabled": true,
+    "category": "open_source",
+    "config": {
+      "limit": 8
+    }
+  },
+  {
+    "id": "src_qwen_hf",
+    "name": "Qwen 官方模型权重（HF）",
+    "company_slug": "qwen",
+    "kind": "hf_models",
+    "url": "https://huggingface.co/api/models?author=Qwen&sort=createdAt&direction=-1&limit=15",
+    "enabled": true,
+    "category": "open_source",
+    "config": {
+      "limit": 8
+    }
+  },
+  {
+    "id": "src_deepseek_hf",
+    "name": "DeepSeek 官方模型权重（HF）",
+    "company_slug": "deepseek",
+    "kind": "hf_models",
+    "url": "https://huggingface.co/api/models?author=deepseek-ai&sort=createdAt&direction=-1&limit=15",
+    "enabled": true,
+    "category": "open_source",
+    "config": {
+      "limit": 8
+    }
+  },
+  {
+    "id": "src_kimi_hf",
+    "name": "Moonshot AI 官方模型权重（HF）",
+    "company_slug": "moonshot",
+    "kind": "hf_models",
+    "url": "https://huggingface.co/api/models?author=moonshotai&sort=createdAt&direction=-1&limit=15",
+    "enabled": true,
+    "category": "open_source",
+    "config": {
+      "limit": 8
+    }
+  },
+  {
+    "id": "src_zhipu_hf",
+    "name": "智谱 Z.ai 官方模型权重（HF）",
+    "company_slug": "zhipu",
+    "kind": "hf_models",
+    "url": "https://huggingface.co/api/models?author=zai-org&sort=createdAt&direction=-1&limit=15",
+    "enabled": true,
+    "category": "open_source",
+    "config": {
+      "limit": 8
+    }
+  }
+]

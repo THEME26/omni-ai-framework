@@ -246,6 +246,12 @@ omni token add node-a --scope feed:ingest,feed:pull / list / revoke <ref>
 - **Web 接口**：`/api/collect/collectors*`、`/api/collect/runs*`、`/api/collect/schedules*`、`/api/collect/tick`、`/api/collect/browser/ops`、`/api/collect/bridge/{status,next,result,tasks}`、`/api/feed/{ingest,pull,datasets,records,batches,subscriptions,deliveries,deliver}`、`/api/tokens*`；机器接口用 Bearer / `X-Omni-Bridge-Token` 头，`/api/collect/bridge/*` 与 `/api/feed/*` 支持跨域预检（`OPTIONS`）。
 - **浏览器扩展**：`extension/omni-collector/` 为 Manifest V3 扩展（Chrome/Edge 通用），在扩展设置页填服务器地址与 `bridge` 令牌并启用后，后台长轮询领取任务、操作隐藏标签页并回传结果；用法见 [`extension/omni-collector/README.md`](extension/omni-collector/README.md)。
 
+## 6.5 AI 公司动向与公告门户（AI Pulse）
+
+- **默认 `/` 为公开门户**：展示全球 AI 公司最新动向、模型发布与官方公告（免登录可读，支持公司/分类/关键词/时间/来源筛选、焦点推荐、详情抽屉、深色模式与移动端自适应）；原 omni 工作台隐藏至 **`/omni`**（未登录跳 `/login?next=/omni`）。
+- **独立数据库**：使用 `data/intel.db`（可用 `OMNI_INTEL_DB` 覆盖）专门存储资讯条目、预置 AI 公司字典、数据源配置与同步日志，首次启动自动写入 21 个官方源配置与 278 条真实种子数据。
+- **更新方式**：登录后门户右上角有「同步数据源 / 数据源」按钮支持手动拉取与增删源；也可运行 `omni intel sync`，或通过 `/api/intel/ingest`（Bearer `feed:ingest` 令牌或登录会话+CSRF）接收推送；推送到 `omni.feed.v1` 的 `ai.news` / `ai.announcements` 数据集也会自动镜像入库。默认不在生产环境开启定时任务（`OMNI_SCHEDULER=off`）。详见 [`docs/AI情报库与门户设计.md`](docs/AI情报库与门户设计.md)。
+
 ## 7 测试
 
 ```bash
@@ -266,7 +272,8 @@ python tests/e2e_runner.py
 | `omni/canvas.py` | 节点画布：图模型、结构校验、规则引擎、契约、模板、版本快照与 apply 操作 |
 | `omni/graph_runner.py` | 画布执行器：拓扑分层、脏传播、内容哈希缓存、失败隔离、预算、按用户 Key 与运行记录 |
 | `omni/graph_tools.py` | AI 受控图工具（读图/增删节点/改参/连线/分镜/运行/存模板/diff），供编排器 `graph` 动作调用 |
-| `omni/web.py`、`omni/static/index.html`、`omni/static/login.html` | Web 服务、登录页与单页工作台 |
+| `omni/web.py`、`omni/static/index.html`、`omni/static/login.html` | Web 服务、登录页与单页工作台（`/omni`） |
+| `omni/intel.py`、`omni/static/intel.html` | AI 公司动向与公告库（`data/intel.db`）、多格式源解析与公开门户页（`/`） |
 | `omni/evolve.py`、`omni/vcs.py` | 自我进化：fork 内修改源码、候选审批与合并 |
 | `omni/capabilities.py`、`omni/invoke.py` | 能力注册表与组件调用 |
 | `omni/scrape.py` | 零依赖 HTML DOM / CSS 子集选择器 / JSON 路径与字段抽取 |

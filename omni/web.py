@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 from omni import auth, capabilities, collect, config as cfg
-from omni import canvas, evolve, feed, graph_runner, invoke, orchestrator, store, tokens, workspace
+from omni import canvas, evolve, feed, graph_runner, intel, invoke, orchestrator, store, tokens, workspace
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE_NAME = "omni_session"
@@ -36,6 +36,16 @@ def _opt_int(v) -> int | None:
         return int(v)
     except (TypeError, ValueError):
         return None
+
+
+def _safe_next(raw: str) -> str:
+    nxt = (raw or "").strip()
+    if nxt.startswith("/") and not nxt.startswith("//") and not nxt.startswith("/" + chr(92)):
+        if nxt.split("?", 1)[0] in ("/omni", "/omni/", "/omni/index.html", "/"):
+            return nxt
+        if nxt.startswith("/omni"):
+            return "/omni"
+    return "/omni"
 
 
 def _login_wait(ip: str) -> int:
@@ -328,6 +338,31 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- 页面 ----------
 
+    def _intel_list_items(self) -> None:
+        q = path_query(self.path)
+        days_raw = (q.get("days") or [""])[0]
+        try:
+            days = float(days_raw) if days_raw and days_raw != "0" else None
+        except ValueError:
+            days = None
+        off_raw = (q.get("official") or [""])[0].strip().lower()
+        official = True if off_raw in ("1", "true", "yes") else None
+        page = _opt_int((q.get("page") or ["1"])[0]) or 1
+        page_size = _opt_int((q.get("page_size") or ["20"])[0]) or 20
+        res = intel.list_items(
+            company=(q.get("company") or [""])[0],
+            category=(q.get("category") or [""])[0],
+            q=(q.get("q") or [""])[0],
+            tag=(q.get("tag") or [""])[0],
+            days=days,
+            official=official,
+            sort=(q.get("sort") or ["latest"])[0],
+            page=page,
+            page_size=page_size,
+        )
+        res["ok"] = True
+        return self._json(200, res)
+
     def _page(self, name: str) -> None:
         f = STATIC_DIR / name
         if not f.exists():
@@ -341,13 +376,27 @@ class Handler(BaseHTTPRequestHandler):
         user = self._user()
 
         if path == "/login":
+            nxt = _safe_next((path_query(self.path).get("next") or [""])[0])
             if user:
-                return self._redirect("/")
+                return self._redirect(nxt)
             return self._page("login.html")
-        if path in ("/", "/index.html"):
+        if path in ("/", "/index.html", "/intel", "/intel/"):
+            return self._page("intel.html")
+        if path in ("/omni", "/omni/", "/omni/index.html"):
             if not user:
-                return self._redirect("/login")
+                return self._redirect("/login?next=/omni")
             return self._page("index.html")
+        if path == "/api/intel/overview":
+            return self._json(200, intel.overview())
+        if path == "/api/intel/companies":
+            return self._json(200, {"ok": True, "companies": intel.list_companies_stats(), "categories": intel.CATEGORIES})
+        if path == "/api/intel/items":
+            return self._intel_list_items()
+        if path.startswith("/api/intel/items/"):
+            item = intel.get_item(path.rsplit("/", 1)[1], increment=True)
+            if item is None:
+                return self._json(404, {"error": "not found"})
+            return self._json(200, {"ok": True, "item": item})
         if not path.startswith("/api/"):
             return self._json(404, {"error": "not found"})
 
@@ -360,6 +409,15 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self._json(401, {"error": "未登录", "login": True})
             return self._json(200, self._me_payload(user))
+        if path == "/api/intel/sources":
+            if not user:
+                return self._json(401, {"error": "未登录", "login": True})
+            return self._json(200, {"ok": True, "sources": intel.list_sources(), "logs": intel.sync_logs(12),
+                                    "running": intel.sync_running_state()})
+        if path == "/api/intel/sync-status":
+            if not user:
+                return self._json(401, {"error": "未登录", "login": True})
+            return self._json(200, {"ok": True, "running": intel.sync_running_state()})
         if not user:
             return self._json(401, {"error": "未登录", "login": True})
         uid = int(user["id"])
@@ -1057,6 +1115,25 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "bad json"})
                 return self._feed_ingest(body, int(row["user_id"]), node=f"token:{row.get('name') or ''}")
 
+        if path == "/api/intel/ingest" and self._bearer_token():
+            row = tokens.verify_token(self._bearer_token())
+            if not row:
+                return self._json(401, {"error": "令牌无效或已吊销"})
+            if not tokens.has_scope(row, "feed:ingest"):
+                return self._json(403, {"error": "令牌缺少权限: feed:ingest"})
+            raw_len = int(self.headers.get("Content-Length") or 0)
+            if raw_len > 16 * 1024 * 1024:
+                return self._json(413, {"error": "请求体过大"})
+            try:
+                payload = json.loads(self.rfile.read(raw_len).decode("utf-8") or "[]")
+            except Exception:
+                return self._json(400, {"error": "bad json"})
+            try:
+                rep = intel.ingest_payload(payload, default_source=f"推送 · {row.get('name') or 'token'}")
+                return self._json(200, rep)
+            except intel.IntelError as e:
+                return self._json(400, {"error": str(e)})
+
         user = self._user()
         if path == "/api/auth/logout":
             token = self._session_token()
@@ -1079,6 +1156,36 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("body must be object")
         except Exception:
             return self._json(400, {"error": "bad json"})
+
+        # ---- AI 情报库管理 ----
+        if path == "/api/intel/ingest":
+            try:
+                return self._json(200, intel.ingest_payload(body))
+            except intel.IntelError as e:
+                return self._json(400, {"error": str(e)})
+        if path == "/api/intel/sync":
+            ids = body.get("source_ids") if isinstance(body.get("source_ids"), list) else None
+            if ids or body.get("wait"):
+                return self._json(200, intel.sync_sources(ids, timeout=18))
+            return self._json(200, intel.sync_sources_async(ids))
+        if path == "/api/intel/sources":
+            if body.get("action") == "delete":
+                ok_del = intel.delete_source(str(body.get("id") or ""))
+                return self._json(200 if ok_del else 404, {"deleted": ok_del})
+            try:
+                return self._json(200, intel.save_source(body))
+            except intel.IntelError as e:
+                return self._json(400, {"error": str(e)})
+        if path == "/api/intel/items/update":
+            item_id = str(body.get("id") or "")
+            try:
+                item = intel.update_item(item_id, body) if item_id else None
+            except intel.IntelError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"ok": True, "item": item}) if item else self._json(404, {"error": "not found"})
+        if path == "/api/intel/items/delete":
+            ok = intel.delete_item(str(body.get("id") or ""))
+            return self._json(200 if ok else 404, {"ok": ok})
 
         # ---- 采集、分发与令牌 ----
         if path == "/api/collect" or path.startswith("/api/collect/"):
@@ -1439,6 +1546,7 @@ class _Server(ThreadingHTTPServer):
 
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     store.init_db()
+    intel.ensure_schema()
     if collect.scheduler_enabled():
         collect.start_scheduler_thread()
     httpd = _Server((host, port), Handler)

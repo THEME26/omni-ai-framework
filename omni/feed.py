@@ -276,6 +276,14 @@ def ingest_envelope(
             records=accepted_records,
             sync=sync,
         )
+    if accepted_records:
+        try:
+            from omni import intel
+            mirror_rep = intel.mirror_from_feed(dataset, accepted_records, source=norm["source"])
+            if mirror_rep:
+                report["intel_mirror"] = {k: mirror_rep.get(k) for k in ("inserted", "updated", "duplicates", "ok") if k in mirror_rep}
+        except Exception:  # noqa: BLE001
+            pass
     return report
 
 

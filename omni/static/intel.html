@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Pulse · 全球 AI 公司动向与公告</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M5 16h5l3-8 6 16 3-8h5' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f5f6f8;--surface:#ffffff;--surface2:#f8fafc;--ink:#0f172a;--ink2:#334155;--muted:#64748b;--faint:#94a3b8;
+  --line:rgba(15,23,42,.09);--line2:rgba(15,23,42,.14);--accent:#0f766e;--accent-hover:#115e59;--accent-soft:rgba(15,118,110,.10);
+  --shadow:0 1px 2px rgba(15,23,42,.03),0 6px 22px -10px rgba(15,23,42,.08);
+  --shadow-lg:0 24px 60px -16px rgba(15,23,42,.28);
+  --radius:14px;
+}
+html[data-theme="dark"]{
+  --bg:#0b101b;--surface:#121a29;--surface2:#172234;--ink:#e6edf7;--ink2:#c6d2e3;--muted:#8b9bb4;--faint:#64748b;
+  --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--accent:#2dd4bf;--accent-hover:#5eead4;--accent-soft:rgba(45,212,191,.13);
+  --shadow:0 1px 2px rgba(0,0,0,.25),0 8px 26px -12px rgba(0,0,0,.5);
+  --shadow-lg:0 28px 70px -18px rgba(0,0,0,.65);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:1360px;margin:0 auto;padding:0 24px}
+.hidden{display:none!important}
+
+/* 顶部导航 */
+.topbar{position:sticky;top:0;z-index:40;backdrop-filter:saturate(160%) blur(14px);background:rgba(255,255,255,.94);background:color-mix(in srgb,var(--surface) 88%,transparent);border-bottom:1px solid var(--line)}
+.topbar-inner{height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.04em;font-size:17px}
+.brand-mark{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,#0f766e,#14b8a6);display:grid;place-items:center;color:#fff;box-shadow:0 4px 12px rgba(15,118,110,.25)}
+.brand small{font-weight:500;font-size:12px;color:var(--muted);letter-spacing:0;margin-left:4px;padding-left:12px;border-left:1px solid var(--line)}
+.top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--line2);background:var(--surface);color:var(--ink2);border-radius:9px;padding:7px 13px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-hover);color:#fff;filter:brightness(1.05)}
+.btn-sm{padding:4px 10px;font-size:12px;border-radius:7px}
+.btn-ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn-ghost:hover{background:var(--surface2);color:var(--accent)}
+.btn:disabled{opacity:.55;cursor:default}
+.workbench-link{font-size:12px;color:var(--muted);padding:6px 10px;border-radius:8px;border:1px dashed var(--line2)}
+.workbench-link:hover{color:var(--accent);border-color:var(--accent)}
+
+/* Hero */
+.hero{background:radial-gradient(900px 420px at 88% -10%,rgba(45,212,191,.26),transparent 60%),radial-gradient(700px 380px at 8% 110%,rgba(59,130,246,.18),transparent 60%),linear-gradient(125deg,#0b1526,#102c38 65%,#0f5e5a);color:#f8fafc;padding:36px 0 32px}
+.hero-grid{display:flex;justify-content:space-between;align-items:flex-end;gap:32px;flex-wrap:wrap}
+.eyebrow{display:inline-flex;align-items:center;gap:7px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#5eead4;font-weight:700;margin-bottom:10px}
+.pulse-dot{width:8px;height:8px;border-radius:50%;background:#2dd4bf;box-shadow:0 0 0 4px rgba(45,212,191,.2);animation:pulse 2.4s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 3px rgba(45,212,191,.25)}50%{box-shadow:0 0 0 7px rgba(45,212,191,.04)}}
+.hero h1{margin:0 0 10px;font-size:clamp(24px,3.2vw,36px);line-height:1.25;font-weight:800;letter-spacing:-.01em}
+.hero p{margin:0;color:rgba(226,232,240,.78);font-size:14px;max-width:680px}
+.hero-stats{display:grid;grid-template-columns:repeat(4,minmax(96px,1fr));gap:12px;min-width:340px}
+.hstat{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.13);border-radius:12px;padding:12px 16px;backdrop-filter:blur(8px)}
+.hstat b{display:block;font-size:24px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
+.hstat span{font-size:12px;color:rgba(226,232,240,.72)}
+
+/* 筛选工具栏 */
+.toolbar{position:sticky;top:64px;z-index:30;background:var(--bg);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.toolbar-inner{padding:12px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.search-box{flex:1 1 240px;min-width:200px;position:relative}
+.search-box input{width:100%;height:38px;border:1px solid var(--line2);border-radius:10px;background:var(--surface);padding:0 36px 0 36px;font-size:13px;outline:none}
+.search-box input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.search-box .sicon{position:absolute;left:12px;top:9px;color:var(--muted);font-size:14px}
+.search-box .sclear{position:absolute;right:8px;top:6px;border:0;background:transparent;color:var(--muted);padding:3px 6px;border-radius:6px}
+select.sel{height:38px;border:1px solid var(--line2);border-radius:10px;background:var(--surface);padding:0 10px;font-size:13px;outline:none;cursor:pointer}
+.seg{display:inline-flex;background:var(--surface);border:1px solid var(--line2);border-radius:10px;padding:2px}
+.seg button{border:0;background:transparent;padding:5px 10px;border-radius:8px;color:var(--muted);font-size:12.5px}
+.seg button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.seg.view button{padding:5px 9px}
+
+/* 公司筛选 Chips */
+.company-strip{display:flex;gap:8px;overflow-x:auto;padding:14px 0 6px;scrollbar-width:thin}
+.chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px 6px 7px;font-size:12.5px;color:var(--ink2);transition:.15s}
+.chip:hover{border-color:var(--line2);transform:translateY(-1px)}
+.chip.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.chip .mono{width:22px;height:22px;font-size:11px;border-radius:50%}
+.chip .cnt{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.chip.active .cnt{color:var(--accent)}
+.mono{width:36px;height:36px;border-radius:10px;display:inline-grid;place-items:center;font-weight:800;flex-shrink:0;font-size:13px;letter-spacing:-.02em}
+
+/* 主体布局 */
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;padding:18px 0 48px;align-items:start}
+@media (max-width:1080px){.layout{grid-template-columns:1fr}.sidebar{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.sidebar .panel{margin-bottom:0!important}}
+
+.cat-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.cat-tab{border:1px solid transparent;background:transparent;color:var(--muted);padding:6px 12px;border-radius:9px;font-size:13px;display:inline-flex;align-items:center;gap:7px}
+.cat-tab:hover{background:var(--surface);color:var(--ink)}
+.cat-tab.active{background:var(--surface);border-color:var(--line2);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
+.cat-tab .dot{width:7px;height:7px;border-radius:50%}
+.cat-tab .num{font-size:11px;color:var(--faint)}
+
+.section-head{display:flex;align-items:center;justify-content:space-between;margin:6px 0 12px}
+.section-head h2{margin:0;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.section-head span.sub{font-size:12px;color:var(--muted);font-weight:400}
+
+/* 焦点卡片 */
+.featured-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+@media (max-width:900px){.featured-grid{grid-template-columns:1fr}}
+.fcard{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);overflow:hidden;cursor:pointer;transition:.18s}
+.fcard::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--fc,#0f766e)}
+.fcard:hover{transform:translateY(-2px);border-color:var(--line2)}
+.fcard-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.fcard h3{margin:0 0 8px;font-size:15px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fcard p{margin:0;color:var(--muted);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* 新闻卡片与列表 */
+.feed-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.feed-grid.list-view{grid-template-columns:1fr;gap:10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:17px 18px 13px;box-shadow:var(--shadow);display:flex;flex-direction:column;transition:.16s;position:relative}
+.card:hover{border-color:color-mix(in srgb,var(--accent) 38%,transparent);transform:translateY(-1px)}
+.card-head{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+.comp-meta{min-width:0;flex:1}
+.comp-name{font-weight:600;font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.time-meta{font-size:12px;color:var(--muted);margin-top:1px}
+.time-meta time{cursor:help}
+.badges{display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.card-title{margin:0 0 8px;font-size:16px;line-height:1.5;font-weight:700;letter-spacing:-.01em}
+.card-title button{all:unset;cursor:pointer;color:var(--ink)}
+.card-title button:hover{color:var(--accent)}
+.card-summary{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.68;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tag{font-size:11px;color:var(--muted);background:var(--surface2);border:1px solid var(--line);padding:1px 8px;border-radius:6px;cursor:pointer}
+.tag:hover{color:var(--accent);border-color:var(--accent)}
+.card-foot{display:flex;align-items:center;justify-content:space-between;border-top:1px dashed var(--line);padding-top:10px;font-size:12px;color:var(--muted)}
+.src-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%}
+.card-links{display:flex;gap:10px;align-items:center}
+.link-detail{color:var(--accent);font-weight:600;background:none;border:0;padding:0;font-size:12px}
+.link-orig{color:var(--muted);font-size:12px}
+.link-orig:hover{color:var(--accent)}
+.feed-grid.list-view .card{flex-direction:row;gap:18px;align-items:flex-start;padding:16px 20px}
+.feed-grid.list-view .card-body{flex:1;min-width:0;display:flex;flex-direction:column}
+.feed-grid.list-view .card-head{margin-bottom:6px}
+.feed-grid.list-view .card-summary{-webkit-line-clamp:2}
+@media (max-width:760px){.feed-grid{grid-template-columns:1fr}.feed-grid.list-view .card{flex-direction:column;gap:0}.hero-stats{grid-template-columns:repeat(2,1fr);min-width:0;width:100%}.brand small{display:none}.wrap{padding:0 14px}.toolbar{position:static}}
+
+/* 侧栏 */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 17px;margin-bottom:16px;box-shadow:var(--shadow)}
+.panel h3{margin:0 0 12px;font-size:13.5px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.panel h3 span{font-size:11.5px;color:var(--muted);font-weight:400}
+.ann-item{display:block;padding:9px 0;border-top:1px solid var(--line);cursor:pointer}
+.ann-item:first-of-type{border-top:0;padding-top:2px}
+.ann-item:hover .ann-title{color:var(--accent)}
+.ann-title{font-size:12.5px;line-height:1.5;color:var(--ink2);font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ann-meta{font-size:11px;color:var(--muted);margin-top:4px;display:flex;justify-content:space-between}
+.tag-cloud{display:flex;flex-wrap:wrap;gap:7px}
+.tag-cloud .tag.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.rank-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line);cursor:pointer;font-size:12.5px}
+.rank-row:first-of-type{border-top:0}
+.rank-row:hover .rank-name{color:var(--accent)}
+.rank-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.rank-name small{color:var(--faint);font-weight:400;margin-left:5px}
+.rank-bar{width:64px;height:5px;background:var(--surface2);border-radius:99px;overflow:hidden}
+.rank-bar i{display:block;height:100%;background:var(--accent);border-radius:99px;opacity:.75}
+
+/* 状态与分页 */
+.state-box{background:var(--surface);border:1px dashed var(--line2);border-radius:var(--radius);padding:46px 20px;text-align:center;color:var(--muted)}
+.sk-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+@media(max-width:760px){.sk-grid{grid-template-columns:1fr}}
+.sk{height:220px;border-radius:var(--radius);background:linear-gradient(90deg,var(--surface) 25%,var(--surface2) 50%,var(--surface) 75%);background-size:200% 100%;animation:sk 1.4s infinite;border:1px solid var(--line)}
+@keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.pager{display:flex;justify-content:center;align-items:center;gap:6px;margin-top:22px;flex-wrap:wrap}
+.pager button{min-width:34px;height:34px;border:1px solid var(--line2);background:var(--surface);border-radius:8px;font-size:12.5px;color:var(--ink2)}
+.pager button.cur{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.pager button:disabled{opacity:.4}
+.pager-info{text-align:center;font-size:12px;color:var(--muted);margin-top:8px}
+
+/* 抽屉 */
+.backdrop{position:fixed;inset:0;background:rgba(8,15,28,.45);backdrop-filter:blur(3px);z-index:90;opacity:0;pointer-events:none;transition:.2s}
+.backdrop.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(600px,96vw);background:var(--surface);z-index:95;box-shadow:var(--shadow-lg);transform:translateX(102%);transition:transform .24s ease;display:flex;flex-direction:column}
+.drawer.open{transform:translateX(0)}
+.drawer-head{padding:18px 24px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+.drawer-body{padding:22px 26px 36px;overflow-y:auto;flex:1}
+.drawer-body h2{margin:12px 0 12px;font-size:21px;line-height:1.45}
+.drawer-summary{font-size:14.5px;line-height:1.8;color:var(--ink2);background:var(--surface2);border-left:3px solid var(--accent);padding:12px 15px;border-radius:0 10px 10px 0;margin-bottom:18px}
+.drawer-content{white-space:pre-wrap;color:var(--ink2);font-size:14px;line-height:1.85}
+.drawer-actions{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 24px}
+.rel-title{font-size:13px;font-weight:700;margin:18px 0 8px;color:var(--muted)}
+.rel-item{padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;font-size:13px;cursor:pointer}
+.rel-item:hover{border-color:var(--accent)}
+.close-x{border:0;background:var(--surface2);width:32px;height:32px;border-radius:8px;font-size:18px;color:var(--muted)}
+
+/* 模态与 Toast */
+.modal-wrap{position:fixed;inset:0;z-index:100;background:rgba(8,15,28,.48);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal{background:var(--surface);border-radius:16px;width:min(860px,96vw);max-height:88vh;overflow:auto;box-shadow:var(--shadow-lg);padding:24px}
+.modal h3{margin:0 0 16px;font-size:18px}
+.src-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.src-table th{text-align:left;color:var(--muted);font-weight:600;padding:8px;border-bottom:1px solid var(--line2)}
+.src-table td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.status-ok{color:#16a34a;font-weight:600}.status-err{color:#dc2626;font-weight:600}
+.form-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;margin:10px 0}
+.form-grid input,.form-grid select,.form-grid textarea{border:1px solid var(--line2);background:var(--surface2);border-radius:8px;padding:8px 10px;font-size:13px;outline:none}
+#toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);background:#0f172a;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:200;opacity:0;pointer-events:none;transition:.2s;box-shadow:var(--shadow-lg);max-width:90vw}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast-admin{margin-top:12px;font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a href="/" class="brand" aria-label="AI Pulse 首页">
+      <span class="brand-mark">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      </span>
+      <span>AI Pulse</span>
+      <small>全球 AI 公司动向与公告</small>
+    </a>
+    <div class="top-actions">
+      <span id="userBadge" class="hidden" style="font-size:12px;color:var(--muted);margin-right:4px"></span>
+      <button id="btnSync" class="btn hidden" title="手动拉取全部启用的数据源">↻ 同步数据源</button>
+      <button id="btnSources" class="btn hidden" title="管理数据源配置">⚙ 数据源</button>
+      <button id="btnTheme" class="btn btn-ghost" aria-label="切换深色/浅色模式" title="切换主题">◐ 主题</button>
+      <a href="/omni" class="workbench-link" title="进入 omni 后台工作台">omni 工作台 →</a>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="eyebrow"><span class="pulse-dot"></span> AI INTELLIGENCE MONITOR</div>
+      <h1>全球 AI 公司最新动向与公告</h1>
+      <p>聚合 OpenAI、Anthropic、Google DeepMind、Meta、DeepSeek、通义千问、Kimi、智谱、豆包 Seed、MiniMax、腾讯混元等官方渠道与模型权重仓库，覆盖模型发布、官方公告、开源生态与研究进展。</p>
+    </div>
+    <div class="hero-stats">
+      <div class="hstat"><b id="stTotal">–</b><span>收录情报总数</span></div>
+      <div class="hstat"><b id="stCompanies">–</b><span>覆盖 AI 公司</span></div>
+      <div class="hstat"><b id="stWeek">–</b><span>近 7 天更新</span></div>
+      <div class="hstat"><b id="stOfficial">–</b><span>官方渠道发布</span></div>
+    </div>
+  </div>
+</section>
+
+<div class="toolbar">
+  <div class="wrap toolbar-inner">
+    <div class="search-box">
+      <span class="sicon">⌕</span>
+      <input id="qInput" type="search" placeholder="搜索模型、公告、公司或关键词…" autocomplete="off">
+      <button id="qClear" class="sclear hidden" title="清空搜索">✕</button>
+    </div>
+    <select id="daysSel" class="sel" title="按发布时间筛选">
+      <option value="0">全部时间</option>
+      <option value="1">近 24 小时</option>
+      <option value="7">近 7 天</option>
+      <option value="30">近 30 天</option>
+    </select>
+    <select id="officialSel" class="sel" title="按来源类型筛选">
+      <option value="0">全部来源</option>
+      <option value="1">仅官方发布</option>
+    </select>
+    <div class="seg" id="sortSeg">
+      <button data-sort="latest" class="active">最新发布</button>
+      <button data-sort="discovered">最近收录</button>
+      <button data-sort="views">最多浏览</button>
+    </div>
+    <div class="seg view" id="viewSeg">
+      <button data-view="grid" class="active" title="卡片视图">▦</button>
+      <button data-view="list" class="title" title="列表视图">☰</button>
+    </div>
+  </div>
+</div>
+
+<main id="app" class="wrap">
+  <div id="companyStrip" class="company-strip" aria-label="按公司筛选"></div>
+  <div class="layout">
+    <div>
+      <div id="catBar" class="cat-bar" aria-label="按分类筛选"></div>
+      <div id="featuredSection">
+        <div class="section-head">
+          <h2>✦ 焦点速递 <span class="sub">近期重点模型与产品发布</span></h2>
+        </div>
+        <div id="featuredGrid" class="featured-grid"></div>
+      </div>
+      <div class="section-head">
+        <h2 id="feedHeading">最新动态 <span class="sub" id="feedCountSub"></span></h2>
+        <div id="activeFilterNote" style="font-size:12px;color:var(--muted)"></div>
+      </div>
+      <div id="feedArea">
+        <div class="sk-grid"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+      </div>
+      <div id="pager" class="pager hidden"></div>
+      <div id="pagerInfo" class="pager-info hidden"></div>
+    </div>
+    <aside class="sidebar">
+      <div class="panel">
+        <h3>官方公告与重要通知 <span>announcements</span></h3>
+        <div id="annList"><div style="color:var(--muted);font-size:12px">加载中…</div></div>
+      </div>
+      <div class="panel">
+        <h3>热门标签 <span>点击筛选</span></h3>
+        <div id="tagCloud" class="tag-cloud"></div>
+      </div>
+      <div class="panel">
+        <h3>活跃公司榜 <span>按收录量</span></h3>
+        <div id="compRank"></div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<div id="drawerBackdrop" class="backdrop"></div>
+<aside id="drawer" class="drawer" aria-label="情报详情">
+  <div class="drawer-head">
+    <strong style="font-size:14px">情报详情</strong>
+    <button class="close-x" id="drawerClose" aria-label="关闭">✕</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<div id="sourcesModalWrap" class="modal-wrap hidden">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h3 style="margin:0">数据源配置与手动同步</h3>
+      <button class="close-x" id="sourcesModalClose" aria-label="关闭">✕</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--muted);margin:4px 0 14px">
+      支持 RSS/Atom、官方 Sitemap（自动读取详情元数据）、官方文档 Markdown 变更日志、HTML 列表、Hugging Face 官方模型 JSON。
+      生产环境默认不开启后台定时任务；点击「立即同步」拉取全部启用源，或在「数据分发」中通过推送接口自动入库。
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <button class="btn btn-primary btn-sm" id="modalSyncAll">↻ 立即同步启用源</button>
+      <button class="btn btn-sm" id="toggleAddSource">＋ 添加数据源</button>
+      <button class="btn btn-sm" id="modalRefreshSrc">刷新状态</button>
+    </div>
+    <div id="addSourceForm" class="hidden panel" style="background:var(--surface2);margin-bottom:14px">
+      <div class="form-grid">
+        <input id="nsName" placeholder="数据源名称，如 xxx 官方博客">
+        <select id="nsKind"><option value="rss">RSS / Atom</option><option value="sitemap">Sitemap</option><option value="markdown">Markdown 日志</option><option value="hf_models">HF 模型列表</option><option value="html">HTML 链接列表</option></select>
+        <select id="nsCompany"></select>
+      </div>
+      <div class="form-grid" style="grid-template-columns:2fr 1fr 1fr">
+        <input id="nsUrl" placeholder="https://example.com/feed.xml">
+        <select id="nsCategory"><option value="">自动归类</option></select>
+        <input id="nsLimit" placeholder="条数上限(如 20)" style="width:110px">
+      </div>
+      <div style="margin-top:6px;display:flex;gap:8px">
+        <button class="btn btn-primary btn-sm" id="nsSave">保存并启用</button>
+        <button class="btn btn-sm" id="nsTest">保存并测试拉取</button>
+      </div>
+    </div>
+    <div id="sourcesTableWrap" style="overflow-x:auto"></div>
+    <h4 style="margin:20px 0 8px;font-size:14px">最近同步日志</h4>
+    <div id="syncLogsWrap" style="font-size:12px;color:var(--muted);max-height:200px;overflow:auto"></div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script>
+const CATEGORIES_FALLBACK = [
+  {key:"model",label:"模型发布",color:"#2563eb"},{key:"announcement",label:"官方公告",color:"#dc2626"},
+  {key:"product",label:"产品动态",color:"#0891b2"},{key:"open_source",label:"开源生态",color:"#16a34a"},
+  {key:"research",label:"研究进展",color:"#7c3aed"},{key:"business",label:"商业与融资",color:"#d97706"},
+  {key:"policy",label:"安全与政策",color:"#db2777"},{key:"other",label:"综合动态",color:"#64748b"}
+];
+const CATS = Object.fromEntries(CATEGORIES_FALLBACK.map(c=>[c.key,c]));
+const SHORT_NAMES = {openai:"OpenAI",anthropic:"Anthropic",google:"Google",meta:"Meta AI",xai:"xAI",mistral:"Mistral",
+  deepseek:"DeepSeek",qwen:"通义千问",moonshot:"Kimi",zhipu:"智谱 GLM",bytedance:"豆包/Seed",minimax:"MiniMax",
+  tencent:"腾讯混元",baidu:"百度文心",huggingface:"Hugging Face",nvidia:"NVIDIA",microsoft:"微软 AI",
+  cohere:"Cohere",stability:"Stability",other:"行业综合"};
+
+const S = {
+  company:"", category:"", q:"", tag:"", days:0, official:0, sort:"latest", view:"grid", page:1, page_size:20,
+  companies:[], categories:[], me:null, syncing:false
+};
+const $ = s => document.querySelector(s);
+
+function esc(v){
+  return String(v==null?"":v).replace(/[&<>"']/g, ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+function safeUrl(u){
+  const s = String(u||"").trim();
+  return /^https?:\/\//i.test(s) ? s : "";
+}
+async function api(path, opts){
+  const o = Object.assign({credentials:"same-origin"}, opts||{});
+  if(o.method && o.method !== "GET"){
+    o.headers = Object.assign({"Content-Type":"application/json","X-Requested-With":"omni"}, o.headers||{});
+    if(o.body && typeof o.body !== "string") o.body = JSON.stringify(o.body);
+  }
+  const r = await fetch(path, o);
+  let data = {};
+  try { data = await r.json(); } catch(_){}
+  if(!r.ok) throw new Error(data.error || ("请求失败 "+r.status));
+  return data;
+}
+function toast(msg, ms){
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._tm);
+  t._tm = setTimeout(()=>t.classList.remove("show"), ms||2800);
+}
+function relTime(iso, ts){
+  const t = ts ? ts*1000 : Date.parse(iso||"");
+  if(!t || isNaN(t)) return "";
+  const diff = Date.now() - t;
+  if(diff < 0) return (iso||"").slice(0,10);
+  const m = Math.floor(diff/60000);
+  if(m < 60) return Math.max(1,m)+" 分钟前";
+  const h = Math.floor(m/60);
+  if(h < 24) return h+" 小时前";
+  const d = Math.floor(h/24);
+  if(d < 30) return d+" 天前";
+  return (iso||"").slice(0,10);
+}
+function fmtDateTime(iso){
+  if(!iso) return "";
+  return iso.slice(0,19).replace("T"," ");
+}
+function monoHtml(c, small){
+  const bg = (c.color||"#475569") + "1f";
+  return `<span class="mono" style="background:${esc(bg)};color:${esc(c.color||"#475569")};${small?"width:22px;height:22px;font-size:11px;border-radius:50%;":""}">${esc(c.monogram||"AI")}</span>`;
+}
+function compBySlug(slug){
+  return S.companies.find(c=>c.slug===slug) || {slug, name:slug, name_zh:slug, monogram:"AI", color:"#64748b"};
+}
+function catMeta(key){
+  const found = S.categories.find(c=>c.key===key);
+  if(found) return found;
+  if(CATS[key]) return CATS[key];
+  return {key, label:key||"综合", color:"#64748b"};
+}
+function badgesHtml(it){
+  const cm = catMeta(it.category);
+  const bg = cm.color + "1a";
+  let out = `<span class="pill" style="background:${esc(bg)};color:${esc(cm.color)}">${esc(cm.label)}</span>`;
+  if(it.is_official) out += `<span class="pill" style="background:rgba(22,163,74,.11);color:#16a34a">官方</span>`;
+  else out += `<span class="pill" style="background:rgba(100,116,139,.13);color:#64748b">媒体/转载</span>`;
+  if(it.is_featured) out += `<span class="pill" style="background:rgba(217,119,6,.13);color:#d97706">焦点</span>`;
+  return out;
+}
+function tagsHtml(it){
+  const tags = (it.tags||[]).slice(0,4);
+  if(!tags.length) return "";
+  return `<div class="tags">${tags.map(t=>`<button type="button" class="tag" data-tag="${esc(t)}"># ${esc(t)}</button>`).join("")}</div>`;
+}
+function cardHtml(it){
+  const c = compBySlug(it.company_slug);
+  const href = safeUrl(it.url);
+  return `<article class="card">
+    <div class="card-head">
+      ${monoHtml(c)}
+      <div class="comp-meta">
+        <div class="comp-name">${esc(c.name_zh||c.name)} ${it.lang==="en" && c.name_zh!==c.name ? `<span style="font-weight:400;font-size:11px;color:var(--faint)">${esc(c.name)}</span>`:""}</div>
+        <div class="time-meta"><time title="发布于 ${esc(fmtDateTime(it.published_at))}">${esc(relTime(it.published_at, it.published_ts))}</time> · ${esc((it.published_at||"").slice(0,10))}</div>
+      </div>
+      <div class="badges">${badgesHtml(it)}</div>
+    </div>
+    <div class="card-body">
+      <h3 class="card-title"><button type="button" data-open="${esc(it.id)}">${esc(it.title)}</button></h3>
+      <p class="card-summary">${esc(it.summary||"点击查看完整详情与原文链接。")}</p>
+      ${tagsHtml(it)}
+      <div class="card-foot">
+        <span class="src-label" title="${esc(it.source_name)}">来源：${esc(it.source_name||"官方渠道")}</span>
+        <span class="card-links">
+          <button type="button" class="link-detail" data-open="${esc(it.id)}">详情</button>
+          ${href?`<a class="link-orig" href="${esc(href)}" target="_blank" rel="noopener noreferrer">原文 ↗</a>`:""}
+        </span>
+      </div>
+    </div>
+  </article>`;
+}
+
+function readUrl(){
+  const p = new URLSearchParams(location.search);
+  S.company = p.get("company")||"";
+  S.category = p.get("category")||"";
+  S.q = p.get("q")||"";
+  S.tag = p.get("tag")||"";
+  S.days = Number(p.get("days")||0)||0;
+  S.official = p.get("official")==="1"?1:0;
+  S.sort = ["latest","discovered","views"].includes(p.get("sort")) ? p.get("sort") : "latest";
+  S.view = p.get("view")==="list" ? "list" : "grid";
+  S.page = Math.max(1, Number(p.get("page")||1)||1);
+}
+function writeUrl(){
+  const p = new URLSearchParams();
+  if(S.company) p.set("company", S.company);
+  if(S.category) p.set("category", S.category);
+  if(S.q) p.set("q", S.q);
+  if(S.tag) p.set("tag", S.tag);
+  if(S.days) p.set("days", S.days);
+  if(S.official) p.set("official", "1");
+  if(S.sort !== "latest") p.set("sort", S.sort);
+  if(S.view !== "grid") p.set("view", S.view);
+  if(S.page > 1) p.set("page", String(S.page));
+  const qs = p.toString();
+  history.replaceState(null, "", qs ? "?"+qs : location.pathname);
+}
+function syncControls(){
+  $("#qInput").value = S.q;
+  $("#qClear").classList.toggle("hidden", !S.q);
+  $("#daysSel").value = String(S.days);
+  $("#officialSel").value = String(S.official);
+  document.querySelectorAll("#sortSeg button").forEach(b=>b.classList.toggle("active", b.dataset.sort===S.sort));
+  document.querySelectorAll("#viewSeg button").forEach(b=>b.classList.toggle("active", b.dataset.view===S.view));
+}
+
+async function loadOverview(){
+  try{
+    const ov = await api("/api/intel/overview");
+    S.categories = ov.categories_meta || [];
+    Object.assign(CATS, Object.fromEntries(S.categories.map(c=>[c.key,c])));
+    // overview 不返回全部零数据公司的 monogram 背景？已返回 companies 列表（含全部公司）
+    S.companies = ov.companies || [];
+    $("#stTotal").textContent = (ov.stats.total||0).toLocaleString();
+    $("#stCompanies").textContent = ov.stats.companies || 0;
+    $("#stWeek").textContent = ov.stats.week || 0;
+    $("#stOfficial").textContent = ov.stats.official || 0;
+    renderCompanyStrip();
+    renderCatBar(ov.categories||[]);
+    renderSidebar(ov);
+    renderFeatured(ov.featured||[]);
+    const ls = ov.last_sync_at ? ("上次同步：" + new Date(ov.last_sync_at*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})) : "支持手动同步与 API 推送";
+    $("#activeFilterNote").textContent = ls;
+  }catch(e){
+    toast("概览加载失败："+e.message);
+  }
+}
+
+function renderCompanyStrip(){
+  const active = S.companies.filter(c=>c.count>0);
+  let html = `<button type="button" class="chip ${!S.company?"active":""}" data-comp="">全部公司</button>`;
+  html += active.map(c=>`<button type="button" class="chip ${S.company===c.slug?"active":""}" data-comp="${esc(c.slug)}" title="${esc(c.name)} · 近7天 ${c.week_count} 条">
+    ${monoHtml(c,true)}<span>${esc(SHORT_NAMES[c.slug]||c.name_zh||c.name)}</span><span class="cnt">${c.count}</span>
+  </button>`).join("");
+  $("#companyStrip").innerHTML = html;
+  $("#companyStrip").querySelectorAll("[data-comp]").forEach(b=>b.addEventListener("click",()=>{
+    S.company = b.dataset.comp; S.page = 1;
+    writeUrl(); syncCompanyStripState(); loadItems();
+  }));
+}
+function syncCompanyStripState(){
+  document.querySelectorAll("#companyStrip .chip").forEach(b=>b.classList.toggle("active", (b.dataset.comp||"")===S.company));
+}
+
+function renderCatBar(catCounts){
+  const countMap = Object.fromEntries((catCounts||[]).map(c=>[c.key,c.count]));
+  const total = Object.values(countMap).reduce((a,b)=>a+b,0);
+  const list = [{key:"",label:"全部动态",color:"#0f766e",count:total}].concat(S.categories.filter(c=>countMap[c.key]>0).map(c=>Object.assign({count:countMap[c.key]},c)));
+  $("#catBar").innerHTML = list.map(c=>`<button type="button" class="cat-tab ${S.category===c.key?"active":""}" data-cat="${esc(c.key)}">
+    <span class="dot" style="background:${esc(c.color)}"></span>${esc(c.label)}<span class="num">${c.count||""}</span>
+  </button>`).join("");
+  $("#catBar").querySelectorAll("[data-cat]").forEach(b=>b.addEventListener("click",()=>{
+    S.category = b.dataset.cat; S.page = 1;
+    writeUrl();
+    document.querySelectorAll("#catBar .cat-tab").forEach(x=>x.classList.toggle("active", x.dataset.cat===S.category));
+    loadItems();
+  }));
+}
+
+function renderFeatured(items){
+  const show = items.length>0 && !S.company && !S.category && !S.q && !S.tag && S.page===1;
+  $("#featuredSection").classList.toggle("hidden", !show);
+  $("#featuredGrid").innerHTML = items.slice(0,3).map(it=>{
+    const c = compBySlug(it.company_slug);
+    return `<div class="fcard" data-open="${esc(it.id)}" style="--fc:${esc(c.color)}">
+      <div class="fcard-top">${monoHtml(c)}<span style="font-size:11.5px;color:var(--muted)">${esc(relTime(it.published_at,it.published_ts))}</span></div>
+      <h3>${esc(it.title)}</h3>
+      <p>${esc(it.summary||"")}</p>
+    </div>`;
+  }).join("");
+}
+
+function renderSidebar(ov){
+  $("#annList").innerHTML = (ov.announcements||[]).length ? ov.announcements.slice(0,5).map(a=>`
+    <div class="ann-item" data-open="${esc(a.id)}">
+      <div class="ann-title">${esc(a.title)}</div>
+      <div class="ann-meta"><span>${esc(compBySlug(a.company_slug).name_zh||a.company_name)}</span><span>${esc((a.published_at||"").slice(0,10))}</span></div>
+    </div>`).join("") : `<div style="font-size:12px;color:var(--muted)">暂无官方公告，点「同步数据源」获取。</div>`;
+  $("#tagCloud").innerHTML = (ov.top_tags||[]).slice(0,22).map(t=>`<button type="button" class="tag ${S.tag===t.tag?"active":""}" data-tag="${esc(t.tag)}"># ${esc(t.tag)}</button>`).join("") || `<span style="color:var(--muted);font-size:12px">暂无标签</span>`;
+  const maxCnt = Math.max(1, ...(ov.companies||[]).map(c=>c.count));
+  $("#compRank").innerHTML = (ov.companies||[]).filter(c=>c.count>0).slice(0,8).map(c=>`
+    <div class="rank-row" data-rank-comp="${esc(c.slug)}">
+      ${monoHtml(c,true)}
+      <div class="rank-name">${esc(c.name_zh||c.name)}</div>
+      <div class="rank-bar"><i style="width:${Math.round(c.count/maxCnt*100)}%"></i></div>
+      <span style="font-size:11.5px;color:var(--muted);width:24px;text-align:right">${c.count}</span>
+    </div>`).join("");
+}
+
+async function loadItems(){
+  const params = new URLSearchParams();
+  if(S.company) params.set("company", S.company);
+  if(S.category) params.set("category", S.category);
+  if(S.q) params.set("q", S.q);
+  if(S.tag) params.set("tag", S.tag);
+  if(S.days) params.set("days", String(S.days));
+  if(S.official) params.set("official", "1");
+  params.set("sort", S.sort);
+  params.set("page", String(S.page));
+  params.set("page_size", String(S.page_size));
+  const area = $("#feedArea");
+  try{
+    const res = await api("/api/intel/items?"+params.toString());
+    renderFeaturedVisibilityOnly();
+    $("#feedCountSub").textContent = `共 ${res.total} 条`;
+    const parts = [];
+    if(S.company) parts.push("公司：" + (compBySlug(S.company).name_zh||S.company));
+    if(S.category) parts.push("分类：" + catMeta(S.category).label);
+    if(S.tag) parts.push("标签：#" + S.tag);
+    if(S.q) parts.push("搜索：" + S.q);
+    $("#feedHeading").firstChild.textContent = (parts.length ? parts.join(" · ") : "最新动态") + " ";
+    $("#activeFilterNote").innerHTML = (S.company||S.category||S.q||S.tag||S.days||S.official) ? `<button type="button" class="btn btn-sm" id="btnResetFilters">清除筛选 ✕</button>` : $("#activeFilterNote").innerHTML;
+    const rst = $("#btnResetFilters");
+    if(rst) rst.addEventListener("click", resetFilters);
+
+    if(!res.items.length){
+      area.innerHTML = `<div class="state-box"><div style="font-size:28px;margin-bottom:8px">◌</div><div style="font-weight:600;margin-bottom:6px">没有找到匹配的情报</div><div style="font-size:12px;margin-bottom:14px">试试更换关键词、放宽时间范围，或清除筛选条件</div><button type="button" class="btn" id="emptyReset">清除全部筛选</button></div>`;
+      $("#emptyReset").addEventListener("click", resetFilters);
+    }else{
+      area.innerHTML = `<div class="feed-grid ${S.view==="list"?"list-view":""}" id="feedGrid">${res.items.map(cardHtml).join("")}</div>`;
+    }
+    renderPager(res);
+    $("#featuredSection").classList.toggle("hidden", !!(S.company||S.category||S.q||S.tag||S.days||S.official||S.page>1));
+  }catch(e){
+    area.innerHTML = `<div class="state-box">加载失败：${esc(e.message)} <button type="button" class="btn btn-sm" id="retryFeed" style="margin-left:8px">重试</button></div>`;
+    $("#retryFeed").addEventListener("click", loadItems);
+  }
+}
+function renderFeaturedVisibilityOnly(){
+  if(S.company||S.category||S.q||S.tag||S.page>1) $("#featuredSection").classList.add("hidden");
+}
+function renderPager(res){
+  const pg = $("#pager"), pi = $("#pagerInfo");
+  if(res.pages<=1){ pg.classList.add("hidden"); pi.classList.add("hidden"); return; }
+  pg.classList.remove("hidden"); pi.classList.remove("hidden");
+  const cur = res.page, last = res.pages;
+  let pages = [];
+  const start = Math.max(1, Math.min(cur-2, last-6));
+  const end = Math.min(last, start+6);
+  for(let i=start;i<=end;i++) pages.push(i);
+  let html = `<button type="button" data-pg="${cur-1}" ${cur<=1?"disabled":""}>‹</button>`;
+  html += pages.map(p=>`<button type="button" data-pg="${p}" class="${p===cur?"cur":""}">${p}</button>`).join("");
+  html += `<button type="button" data-pg="${cur+1}" ${cur>=last?"disabled":""}>›</button>`;
+  pg.innerHTML = html;
+  pg.querySelectorAll("button[data-pg]").forEach(b=>b.addEventListener("click",()=>{
+    const np = Number(b.dataset.pg);
+    if(np>=1 && np<=last && np!==cur){ S.page=np; writeUrl(); loadItems(); window.scrollTo({top:300,behavior:"smooth"}); }
+  }));
+  pi.textContent = `第 ${res.page} / ${res.pages} 页 · 共 ${res.total} 条情报`;
+}
+function resetFilters(){
+  Object.assign(S,{company:"",category:"",q:"",tag:"",days:0,official:0,page:1});
+  syncControls(); writeUrl(); syncCompanyStripState(); loadOverview(); loadItems();
+}
+
+async function openDetail(id){
+  const b = $("#drawerBackdrop"), d = $("#drawer"), body = $("#drawerBody");
+  b.classList.add("open"); d.classList.add("open");
+  document.body.style.overflow = "hidden";
+  body.innerHTML = `<div style="padding:30px;color:var(--muted)">加载详情中…</div>`;
+  try{
+    const res = await api("/api/intel/items/"+encodeURIComponent(id));
+    const it = res.item;
+    const c = it.company || compBySlug(it.company_slug);
+    const href = safeUrl(it.url);
+    body.innerHTML = `
+      <div style="display:flex;align-items:center;gap:11px">
+        ${monoHtml(c)}
+        <div>
+          <div style="font-weight:700;font-size:14px">${esc(c.name_zh||c.name)}</div>
+          <div style="font-size:12px;color:var(--muted)">发布于 ${esc(fmtDateTime(it.published_at))} · ${esc(it.source_name||"官方渠道")}</div>
+        </div>
+      </div>
+      <h2>${esc(it.title)}</h2>
+      <div class="badges" style="justify-content:flex-start;margin-bottom:14px">${badgesHtml(it)}</div>
+      ${it.summary?`<div class="drawer-summary">${esc(it.summary)}</div>`:""}
+      ${it.content?`<div class="drawer-content">${esc(it.content)}</div>`:""}
+      ${it.tags && it.tags.length ? `<div class="tags" style="margin-top:14px">${it.tags.map(t=>`<button type="button" class="tag" data-drawer-tag="${esc(t)}"># ${esc(t)}</button>`).join("")}</div>`:""}
+      <div class="drawer-actions">
+        ${href?`<a class="btn btn-primary" href="${esc(href)}" target="_blank" rel="noopener noreferrer">打开原文链接 ↗</a>`:""}
+        ${href?`<button type="button" class="btn" id="copyOrigBtn">复制原文链接</button>`:""}
+        ${S.me?`<button type="button" class="btn" id="featToggleBtn">${it.is_featured?"取消焦点":"设为焦点"}</button><button type="button" class="btn" id="editSummaryBtn">编辑摘要</button><button type="button" class="btn" id="delItemBtn" style="color:#dc2626">删除</button>`:""}
+      </div>
+      ${it.related && it.related.length?`<div class="rel-title">该公司更多最新动态</div>${it.related.map(r=>`<div class="rel-item" data-open="${esc(r.id)}">${esc(r.title)}<div style="font-size:11.5px;color:var(--muted);margin-top:3px">${esc((r.published_at||"").slice(0,10))} · ${esc(catMeta(r.category).label)}</div></div>`).join("")}`:""}
+    `;
+    const cp = $("#copyOrigBtn");
+    if(cp) cp.addEventListener("click",()=>{
+      if(navigator.clipboard) navigator.clipboard.writeText(href).then(()=>toast("原文链接已复制"));
+      else toast(href, 5000);
+    });
+    body.querySelectorAll("[data-drawer-tag]").forEach(el=>el.addEventListener("click",()=>{
+      closeDrawer(); S.tag = el.dataset.drawerTag; S.q=""; S.page=1;
+      syncControls(); writeUrl(); loadOverview(); loadItems();
+    }));
+    const ft = $("#featToggleBtn");
+    if(ft) ft.addEventListener("click", async ()=>{
+      try{
+        await api("/api/intel/items/update",{method:"POST",body:{id:it.id,is_featured:!it.is_featured}});
+        toast(it.is_featured?"已取消焦点":"已设为焦点"); openDetail(it.id); loadOverview(); loadItems();
+      }catch(e){ toast(e.message); }
+    });
+    const es = $("#editSummaryBtn");
+    if(es) es.addEventListener("click", async ()=>{
+      const ns = prompt("编辑摘要（保存后刷新列表）", it.summary||"");
+      if(ns===null) return;
+      try{ await api("/api/intel/items/update",{method:"POST",body:{id:it.id,summary:ns}}); toast("摘要已更新"); openDetail(it.id); loadItems(); }
+      catch(e){ toast(e.message); }
+    });
+    const del = $("#delItemBtn");
+    if(del) del.addEventListener("click", async ()=>{
+      if(!confirm("确认从展示库中删除这条情报？")) return;
+      try{ await api("/api/intel/items/delete",{method:"POST",body:{id:it.id}}); toast("已删除"); closeDrawer(); loadOverview(); loadItems(); }
+      catch(e){ toast(e.message); }
+    });
+  }catch(e){
+    body.innerHTML = `<div class="state-box">详情加载失败：${esc(e.message)}</div>`;
+  }
+}
+function closeDrawer(){
+  $("#drawerBackdrop").classList.remove("open");
+  $("#drawer").classList.remove("open");
+  document.body.style.overflow = "";
+}
+
+/* 登录态与后台功能 */
+async function checkSession(){
+  try{
+    const me = await api("/api/auth/me");
+    S.me = me;
+    $("#userBadge").textContent = "已登录 " + (me.user.username||"");
+    $("#userBadge").classList.remove("hidden");
+    $("#btnSync").classList.remove("hidden");
+    $("#btnSources").classList.remove("hidden");
+  }catch(_){
+    S.me = null;
+  }
+}
+let pollTimer = null;
+async function startSync(sourceIds){
+  if(S.syncing){ toast("已有同步任务正在进行，请稍候…"); return; }
+  S.syncing = true;
+  $("#btnSync").textContent = "同步中…";
+  $("#btnSync").disabled = true;
+  try{
+    if(sourceIds && sourceIds.length){
+      const r = await api("/api/intel/sync",{method:"POST",body:{source_ids:sourceIds,wait:true}});
+      toast(`同步完成：成功 ${r.succeeded} 个源，新增 ${r.inserted} 条（去重 ${r.duplicates} 条）`, 4200);
+      S.syncing = false;
+      $("#btnSync").textContent = "↻ 同步数据源";
+      $("#btnSync").disabled = false;
+      loadOverview(); loadItems();
+      return r;
+    }
+    await api("/api/intel/sync",{method:"POST",body:{}});
+    toast("已开始后台同步启用的数据源，完成后自动刷新…", 3600);
+    pollTimer = setInterval(async ()=>{
+      try{
+        const st = await api("/api/intel/sync-status");
+        if(!st.running.running){
+          clearInterval(pollTimer); pollTimer = null;
+          S.syncing = false;
+          $("#btnSync").textContent = "↻ 同步数据源";
+          $("#btnSync").disabled = false;
+          const rs = (st.running.results||[]);
+          const added = rs.reduce((a,r)=>a+(r.inserted||0),0);
+          toast(`数据源同步结束：新增 ${added} 条情报`, 3600);
+          loadOverview(); loadItems();
+          if(!$("#sourcesModalWrap").classList.contains("hidden")) loadSourcesModal();
+        }
+      }catch(_){}
+    }, 3000);
+  }catch(e){
+    S.syncing = false;
+    $("#btnSync").textContent = "↻ 同步数据源";
+    $("#btnSync").disabled = false;
+    toast("同步失败："+e.message);
+  }
+}
+
+async function loadSourcesModal(){
+  try{
+    const d = await api("/api/intel/sources");
+    const rows = d.sources || [];
+    const compOpts = `<option value="">未指定公司</option>` + S.companies.map(c=>`<option value="${esc(c.slug)}">${esc(c.name_zh||c.name)}</option>`).join("");
+    $("#nsCompany").innerHTML = compOpts;
+    $("#nsCategory").innerHTML = `<option value="">自动归类</option>` + S.categories.map(c=>`<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("");
+    $("#sourcesTableWrap").innerHTML = `<table class="src-table">
+      <thead><tr><th>数据源</th><th>类型 / 公司</th><th>状态</th><th>上次同步</th><th style="text-align:right">操作</th></tr></thead>
+      <tbody>${rows.map(s=>{
+        const st = s.last_status==="ok" ? `<span class="status-ok">正常 (新增${s.last_new})</span>` : (s.last_status==="error" ? `<span class="status-err" title="${esc(s.last_error)}">失败（悬停查看）</span>` : `<span style="color:var(--muted)">未同步</span>`);
+        const tm = s.last_sync_at ? new Date(s.last_sync_at*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}) : "—";
+        return `<tr>
+          <td><div style="font-weight:600">${esc(s.name)}</div><div style="color:var(--faint);font-size:11px;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.url)}</div></td>
+          <td><span class="pill" style="background:var(--surface2);color:var(--muted)">${esc(s.kind)}</span></td>
+          <td>${s.enabled?st:`<span style="color:var(--faint)">已停用</span>`}</td>
+          <td>${esc(tm)}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <button class="btn btn-sm" data-test-src="${esc(s.id)}">拉取</button>
+            <button class="btn btn-sm" data-toggle-src="${esc(s.id)}" data-en="${s.enabled?1:0}">${s.enabled?"停用":"启用"}</button>
+            <button class="btn btn-sm" data-del-src="${esc(s.id)}" style="color:#dc2626">删</button>
+          </td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table>`;
+    const wrap = $("#sourcesTableWrap");
+    wrap.querySelectorAll("[data-test-src]").forEach(b=>b.addEventListener("click",async ()=>{
+      b.disabled = true; b.textContent = "拉取中";
+      try{ await startSync([b.dataset.testSrc]); loadSourcesModal(); }
+      catch(e){ toast(e.message); }
+    }));
+    wrap.querySelectorAll("[data-toggle-src]").forEach(b=>b.addEventListener("click",async ()=>{
+      const s = rows.find(x=>x.id===b.dataset.toggleSrc);
+      if(!s) return;
+      try{ await api("/api/intel/sources",{method:"POST",body:{id:s.id,name:s.name,company_slug:s.company_slug,kind:s.kind,url:s.url,enabled:b.dataset.en!=="1",category:s.category,config:s.config}}); loadSourcesModal(); }
+      catch(e){ toast(e.message); }
+    }));
+    wrap.querySelectorAll("[data-del-src]").forEach(b=>b.addEventListener("click",async ()=>{
+      if(!confirm("删除该数据源配置？（已收录的情报会保留）")) return;
+      try{ await api("/api/intel/sources",{method:"POST",body:{action:"delete",id:b.dataset.delSrc}}); loadSourcesModal(); }
+      catch(e){ toast(e.message); }
+    }));
+    $("#syncLogsWrap").innerHTML = (d.logs||[]).map(l=>`<div style="padding:5px 0;border-bottom:1px solid var(--line)">
+      <span class="${l.status==="ok"?"status-ok":"status-err"}">${l.status==="ok"?"成功":"失败"}</span> · ${esc(l.source_name)} · 新增 ${l.added} / 更新 ${l.updated||0} · ${new Date(l.finished_at*1000).toLocaleTimeString("zh-CN")}
+      ${l.error?`<div style="color:#dc2626;font-size:11px">${esc(l.error)}</div>`:""}
+    </div>`).join("") || "暂无同步日志";
+  }catch(e){
+    $("#sourcesTableWrap").innerHTML = `<div class="state-box">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+function initEvents(){
+  $("#qInput").addEventListener("input", e=>{
+    S.q = e.target.value.trim();
+    $("#qClear").classList.toggle("hidden", !S.q);
+    clearTimeout($("#qInput")._tm);
+    $("#qInput")._tm = setTimeout(()=>{ S.page=1; writeUrl(); loadItems(); }, 280);
+  });
+  $("#qClear").addEventListener("click",()=>{ S.q=""; syncControls(); writeUrl(); loadItems(); });
+  $("#daysSel").addEventListener("change", e=>{ S.days=Number(e.target.value)||0; S.page=1; writeUrl(); loadItems(); });
+  $("#officialSel").addEventListener("change", e=>{ S.official=Number(e.target.value)||0; S.page=1; writeUrl(); loadItems(); });
+  document.querySelectorAll("#sortSeg button").forEach(b=>b.addEventListener("click",()=>{ S.sort=b.dataset.sort; S.page=1; syncControls(); writeUrl(); loadItems(); }));
+  document.querySelectorAll("#viewSeg button").forEach(b=>b.addEventListener("click",()=>{ S.view=b.dataset.view; syncControls(); writeUrl(); loadItems(); }));
+
+  document.addEventListener("click", e=>{
+    const tagEl = e.target.closest("[data-tag]");
+    if(tagEl){ S.tag = tagEl.dataset.tag; S.q=""; S.page=1; syncControls(); writeUrl(); loadOverview(); loadItems(); window.scrollTo({top:240,behavior:"smooth"}); return; }
+    const op = e.target.closest("[data-open]");
+    if(op){ openDetail(op.dataset.open); return; }
+    const rc = e.target.closest("[data-rank-comp]");
+    if(rc){ S.company = rc.dataset.rankComp; S.page=1; writeUrl(); syncCompanyStripState(); loadItems(); window.scrollTo({top:240,behavior:"smooth"}); }
+  });
+  $("#drawerClose").addEventListener("click", closeDrawer);
+  $("#drawerBackdrop").addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeDrawer(); });
+
+  $("#btnTheme").addEventListener("click",()=>{
+    const cur = document.documentElement.dataset.theme==="dark" ? "" : "dark";
+    if(cur) document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    try{ localStorage.setItem("aiPulseTheme", cur); }catch(_){}
+  });
+  $("#btnSync").addEventListener("click",()=>startSync(null));
+  $("#btnSources").addEventListener("click",()=>{ $("#sourcesModalWrap").classList.remove("hidden"); loadSourcesModal(); });
+  $("#sourcesModalClose").addEventListener("click",()=>$("#sourcesModalWrap").classList.add("hidden"));
+  $("#sourcesModalWrap").addEventListener("click",e=>{ if(e.target===$("#sourcesModalWrap")) $("#sourcesModalWrap").classList.add("hidden"); });
+  $("#modalSyncAll").addEventListener("click",()=>startSync(null));
+  $("#modalRefreshSrc").addEventListener("click",loadSourcesModal);
+  $("#toggleAddSource").addEventListener("click",()=>$("#addSourceForm").classList.toggle("hidden"));
+  const saveNewSource = async (testAfter)=>{
+    const cfg = {};
+    const lim = parseInt($("#nsLimit").value||"20",10);
+    if(lim>0) cfg.limit = lim;
+    try{
+      const r = await api("/api/intel/sources",{method:"POST",body:{
+        name:$("#nsName").value.trim(), kind:$("#nsKind").value, company_slug:$("#nsCompany").value,
+        url:$("#nsUrl").value.trim(), category:$("#nsCategory").value, config:cfg, enabled:true
+      }});
+      toast("数据源已保存");
+      $("#nsName").value=""; $("#nsUrl").value="";
+      $("#addSourceForm").classList.add("hidden");
+      loadSourcesModal();
+      if(testAfter) startSync([r.id]);
+    }catch(e){ toast(e.message); }
+  };
+  $("#nsSave").addEventListener("click",()=>saveNewSource(false));
+  $("#nsTest").addEventListener("click",()=>saveNewSource(true));
+}
+
+async function init(){
+  try{
+    const t = localStorage.getItem("aiPulseTheme");
+    if(t) document.documentElement.dataset.theme = t;
+  }catch(_){}
+  readUrl(); syncControls(); initEvents();
+  await loadOverview();
+  await loadItems();
+  checkSession();
+}
+init();
+</script>
+</body>
+</html>
