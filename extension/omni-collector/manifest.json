@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Omni 采集助手",
+  "version": "1.0.0",
+  "description": "把 Chrome / Edge 浏览器接入 omni 采集桥：领取任务、打开页面、执行操作并回传 HTML。",
+  "permissions": ["tabs", "scripting", "storage", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Omni 采集助手",
+    "default_popup": "popup.html"
+  },
+  "options_page": "options.html"
+}

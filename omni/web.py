@@ -11,8 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from omni import auth, capabilities, config as cfg
-from omni import canvas, evolve, graph_runner, invoke, orchestrator, store, workspace
+from omni import auth, capabilities, collect, config as cfg
+from omni import canvas, evolve, feed, graph_runner, invoke, orchestrator, store, tokens, workspace
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE_NAME = "omni_session"
@@ -272,6 +272,60 @@ class Handler(BaseHTTPRequestHandler):
             "key_counts": auth.key_counts(uid),
         }
 
+    # ---------- 令牌 / 采集 / 分发 公共助手 ----------
+
+    def _read_json_body(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            return None
+        if length < 0 or length > 50 * 1024 * 1024:
+            return None
+        if length == 0:
+            return {}
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except Exception:
+            return None
+        return body if isinstance(body, dict) else None
+
+    def _bearer_token(self) -> str:
+        authz = (self.headers.get("Authorization") or "").strip()
+        if authz.lower().startswith("bearer "):
+            return authz[7:].strip()
+        return ""
+
+    def _bridge_token_row(self) -> dict | None:
+        raw = (self.headers.get("X-Omni-Bridge-Token") or "").strip() or self._bearer_token()
+        if not raw:
+            return None
+        row = tokens.verify_token(raw)
+        if not row or not tokens.has_scope(row, "bridge"):
+            return None
+        return row
+
+    @staticmethod
+    def _cors_headers() -> dict:
+        return {"Access-Control-Allow-Origin": "*"}
+
+    def do_OPTIONS(self):  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/api/collect/bridge/") or path.startswith("/api/feed/"):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "Content-Type, Authorization, X-Omni-Bridge-Token, X-Requested-With",
+            )
+            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     # ---------- 页面 ----------
 
     def _page(self, name: str) -> None:
@@ -297,6 +351,11 @@ class Handler(BaseHTTPRequestHandler):
         if not path.startswith("/api/"):
             return self._json(404, {"error": "not found"})
 
+        # 令牌鉴权的机器接口（也允许已登录会话访问）
+        if path == "/api/feed/pull":
+            return self._feed_pull()
+        if path == "/api/collect/bridge/status":
+            return self._bridge_status()
         if path == "/api/auth/me":
             if not user:
                 return self._json(401, {"error": "未登录", "login": True})
@@ -304,6 +363,13 @@ class Handler(BaseHTTPRequestHandler):
         if not user:
             return self._json(401, {"error": "未登录", "login": True})
         uid = int(user["id"])
+
+        if path == "/api/collect" or path.startswith("/api/collect/"):
+            return self._collect_get(path, uid)
+        if path.startswith("/api/feed/"):
+            return self._feed_get(path, uid)
+        if path == "/api/tokens":
+            return self._json(200, {"tokens": tokens.list_tokens(uid)})
 
         if path == "/api/tasks":
             return self._json(200, {"tasks": [_public(t) for t in store.list_tasks(100, user_id=uid)]})
@@ -659,6 +725,284 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": str(e)})
         return self._json(404, {"error": "not found"})
 
+    # ---------- 采集与数据分发 ----------
+
+    def _feed_pull(self) -> None:
+        tok = self._bearer_token()
+        if tok:
+            row = tokens.verify_token(tok)
+            if not row:
+                return self._json(401, {"error": "令牌无效或已吊销"})
+            if not tokens.has_scope(row, "feed:pull"):
+                return self._json(403, {"error": "令牌缺少权限: feed:pull"})
+        else:
+            user = self._user()
+            if not user:
+                return self._json(401, {"error": "未登录", "login": True})
+        q = path_query(self.path)
+        dataset = (q.get("dataset") or [""])[0].strip() or None
+        cursor = _opt_int((q.get("cursor") or ["0"])[0]) or 0
+        limit = _opt_int((q.get("limit") or ["100"])[0]) or 100
+        try:
+            res = feed.pull_records(dataset=dataset, cursor=cursor, limit=limit)
+        except feed.FeedError as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(200, res, self._cors_headers() if tok else None)
+
+    def _bridge_status(self) -> None:
+        row = self._bridge_token_row()
+        if not row:
+            return self._json(401, {"error": "缺少或无效的桥接令牌"}, self._cors_headers())
+        uid = int(row["user_id"])
+        return self._json(
+            200,
+            {
+                "ok": True,
+                "name": row.get("name") or "",
+                "pending": len(collect.list_bridge_tasks(uid, status="pending", limit=200)),
+                "leased": len(collect.list_bridge_tasks(uid, status="leased", limit=200)),
+                "server_time": int(time.time()),
+            },
+            self._cors_headers(),
+        )
+
+    def _bridge_next(self) -> None:
+        row = self._bridge_token_row()
+        if not row:
+            return self._json(401, {"error": "缺少或无效的桥接令牌"}, self._cors_headers())
+        q = path_query(self.path)
+        try:
+            wait = float((q.get("wait") or ["0"])[0] or 0)
+        except ValueError:
+            wait = 0.0
+        task = collect.next_bridge_task(int(row["user_id"]), wait)
+        return self._json(200, {"task": task}, self._cors_headers())
+
+    def _bridge_result(self) -> None:
+        row = self._bridge_token_row()
+        if not row:
+            return self._json(401, {"error": "缺少或无效的桥接令牌"}, self._cors_headers())
+        body = self._read_json_body()
+        if body is None:
+            return self._json(400, {"error": "bad json"}, self._cors_headers())
+        task_id = str(body.get("task_id") or "").strip()
+        if not task_id:
+            return self._json(400, {"error": "task_id 必填"}, self._cors_headers())
+        task = collect.get_bridge_task(task_id)
+        if not task or int(task.get("owner_id") or 0) != int(row["user_id"]):
+            return self._json(404, {"error": "not found"}, self._cors_headers())
+        result = body.get("result")
+        try:
+            done = collect.complete_bridge_task(
+                task_id,
+                bool(body.get("ok", True)),
+                result if isinstance(result, dict) else {},
+                str(body.get("error") or ""),
+            )
+        except collect.CollectError as e:
+            return self._json(400, {"error": str(e)}, self._cors_headers())
+        return self._json(
+            200,
+            {"ok": True, "task": {"id": done["id"], "status": done["status"], "error": done.get("error") or ""}},
+            self._cors_headers(),
+        )
+
+    def _feed_ingest(self, body: dict, uid: int, node: str = "") -> None:
+        try:
+            report = feed.ingest_envelope(body, user_id=uid, node=node)
+        except feed.FeedError as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(200, report)
+
+    def _collect_get(self, path: str, uid: int) -> None:
+        q = path_query(self.path)
+        rest = path[len("/api/collect/"):].strip("/")
+        parts = rest.split("/")
+        try:
+            if rest == "collectors":
+                return self._json(200, {"collectors": collect.list_collectors(uid)})
+            if parts[0] == "collectors" and len(parts) == 2:
+                col = collect.get_collector(parts[1], owner_id=uid)
+                if not col:
+                    return self._json(404, {"error": "not found"})
+                return self._json(200, {"collector": col})
+            if rest == "runs":
+                cid = (q.get("collector_id") or [""])[0].strip() or None
+                limit = _opt_int((q.get("limit") or ["50"])[0]) or 50
+                return self._json(200, {"runs": collect.list_runs(collector_id=cid, owner_id=uid, limit=limit)})
+            if parts[0] == "runs" and len(parts) == 2:
+                run = collect.get_run(parts[1], owner_id=uid)
+                if not run:
+                    return self._json(404, {"error": "not found"})
+                return self._json(200, {"run": run})
+            if rest == "schedules":
+                return self._json(200, {"schedules": collect.list_schedules(uid)})
+            if parts[0] == "bridge" and len(parts) >= 2 and parts[1] == "tasks":
+                if len(parts) == 2:
+                    status = (q.get("status") or [""])[0].strip() or None
+                    return self._json(200, {"tasks": collect.list_bridge_tasks(uid, status=status)})
+                if len(parts) == 3:
+                    task = collect.get_bridge_task(parts[2], owner_id=uid)
+                    if not task:
+                        return self._json(404, {"error": "not found"})
+                    return self._json(200, {"task": task})
+        except collect.CollectError as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
+
+    def _collect_post(self, path: str, body: dict, uid: int) -> None:
+        rest = path[len("/api/collect/"):].strip("/")
+        parts = rest.split("/")
+        try:
+            if rest == "collectors":
+                name = str(body.get("name") or "").strip()
+                engine = str(body.get("engine") or "").strip()
+                spec = body.get("spec")
+                if spec is None:
+                    spec = {}
+                col = collect.save_collector(
+                    uid, name, engine, spec, description=str(body.get("description") or "")
+                )
+                return self._json(200, {"collector": col})
+            if parts[0] == "collectors" and len(parts) == 3:
+                cid, action = parts[1], parts[2]
+                col = collect.get_collector(cid, owner_id=uid)
+                if not col:
+                    return self._json(404, {"error": "not found"})
+                if action == "delete":
+                    collect.delete_collector(col["id"], uid)
+                    return self._json(200, {"deleted": True})
+                if action == "enable" or action == "disable":
+                    out = collect.set_collector_enabled(col["id"], uid, action == "enable")
+                    return self._json(200, {"collector": out})
+                if action == "run":
+                    if body.get("wait"):
+                        run = collect.run_collector(
+                            col["id"], owner_id=uid, wait=True, timeout=_opt_int(body.get("timeout"))
+                        )
+                        return self._json(200, {"run": run})
+
+                    def _bg() -> None:
+                        try:
+                            collect.run_collector(col["id"], owner_id=uid)
+                        except Exception as e:  # noqa: BLE001
+                            print(f"[web] 采集运行失败: {type(e).__name__}: {e}", flush=True)
+
+                    threading.Thread(target=_bg, daemon=True).start()
+                    return self._json(202, {"accepted": True})
+            if rest == "schedules":
+                collector_id = str(body.get("collector_id") or "").strip()
+                if not collector_id:
+                    return self._json(400, {"error": "collector_id 必填"})
+                trigger = body.get("trigger")
+                if trigger is None:
+                    trigger = {}
+                    if body.get("every") is not None:
+                        trigger["every"] = body.get("every")
+                    if body.get("cron") is not None:
+                        trigger["cron"] = body.get("cron")
+                sch = collect.save_schedule(
+                    uid,
+                    collector_id,
+                    trigger,
+                    name=str(body.get("name") or ""),
+                    enabled=bool(body.get("enabled", True)),
+                )
+                return self._json(200, {"schedule": sch})
+            if parts[0] == "schedules" and len(parts) == 3:
+                sid, action = parts[1], parts[2]
+                sch = collect.get_schedule(sid, owner_id=uid)
+                if not sch:
+                    return self._json(404, {"error": "not found"})
+                if action == "delete":
+                    collect.delete_schedule(sch["id"], uid)
+                    return self._json(200, {"deleted": True})
+                if action == "pause":
+                    return self._json(200, {"schedule": collect.set_schedule_enabled(sch["id"], uid, False)})
+                if action == "resume":
+                    return self._json(200, {"schedule": collect.set_schedule_enabled(sch["id"], uid, True)})
+                if action == "run":
+                    if body.get("wait"):
+                        run = collect.run_collector(sch["collector_id"], owner_id=uid, trigger="manual")
+                        return self._json(200, {"run": run})
+
+                    def _bg_s() -> None:
+                        try:
+                            collect.run_collector(sch["collector_id"], owner_id=uid, trigger="schedule",
+                                                  schedule_id=sch["id"])
+                        except Exception as e:  # noqa: BLE001
+                            print(f"[web] 计划运行失败: {type(e).__name__}: {e}", flush=True)
+
+                    threading.Thread(target=_bg_s, daemon=True).start()
+                    return self._json(202, {"accepted": True})
+            if rest == "tick":
+                runs = collect.tick(owner_id=uid)
+                return self._json(200, {"runs": runs})
+            if rest == "browser/ops":
+                steps = body.get("steps")
+                task = collect.run_browser_ops(
+                    uid,
+                    steps,
+                    wait=bool(body.get("wait", False)),
+                    timeout=float(body.get("timeout") or 30),
+                )
+                return self._json(200, {"task": task})
+        except collect.CollectError as e:
+            return self._json(400, {"error": str(e)})
+        except (TypeError, ValueError) as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
+
+    def _feed_get(self, path: str, uid: int) -> None:
+        q = path_query(self.path)
+        if path == "/api/feed/datasets":
+            return self._json(200, {"datasets": feed.list_datasets()})
+        if path == "/api/feed/records":
+            dataset = (q.get("dataset") or [""])[0].strip() or None
+            limit = _opt_int((q.get("limit") or ["100"])[0]) or 100
+            return self._json(200, {"records": feed.list_records(dataset=dataset, limit=limit)})
+        if path == "/api/feed/batches":
+            dataset = (q.get("dataset") or [""])[0].strip() or None
+            limit = _opt_int((q.get("limit") or ["50"])[0]) or 50
+            return self._json(200, {"batches": feed.list_batches(dataset=dataset, limit=limit)})
+        if path == "/api/feed/subscriptions":
+            return self._json(200, {"subscriptions": feed.list_subscriptions(uid)})
+        if path == "/api/feed/deliveries":
+            limit = _opt_int((q.get("limit") or ["100"])[0]) or 100
+            return self._json(200, {"deliveries": feed.list_deliveries(uid, limit=limit)})
+        return self._json(404, {"error": "not found"})
+
+    def _feed_post(self, path: str, body: dict, uid: int) -> None:
+        try:
+            if path == "/api/feed/ingest":
+                return self._feed_ingest(body, uid, node="session")
+            if path == "/api/feed/subscriptions":
+                sub = feed.add_subscription(
+                    uid,
+                    str(body.get("name") or ""),
+                    str(body.get("target_url") or ""),
+                    dataset=str(body.get("dataset") or "*"),
+                    token=str(body.get("token") or ""),
+                    enabled=bool(body.get("enabled", True)),
+                )
+                return self._json(200, {"subscription": sub})
+            if path.startswith("/api/feed/subscriptions/") and path.endswith("/delete"):
+                sid = path[len("/api/feed/subscriptions/"):-len("/delete")].strip("/")
+                if not feed.delete_subscription(sid, uid):
+                    return self._json(404, {"error": "not found"})
+                return self._json(200, {"deleted": True})
+            if path.startswith("/api/feed/subscriptions/") and path.endswith("/toggle"):
+                sid = path[len("/api/feed/subscriptions/"):-len("/toggle")].strip("/")
+                sub = feed.set_subscription_enabled(sid, uid, bool(body.get("enabled", True)))
+                if not sub:
+                    return self._json(404, {"error": "not found"})
+                return self._json(200, {"subscription": sub})
+            if path == "/api/feed/deliver":
+                return self._json(200, feed.deliver_pending())
+        except feed.FeedError as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
+
     # ---------- 登录 / 账号 ----------
 
     def _handle_login(self) -> None:
@@ -694,6 +1038,25 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/auth/login":
             return self._handle_login()
 
+        # 扩展桥：令牌鉴权（X-Omni-Bridge-Token 或 Bearer），不走 Cookie/CSRF
+        if path == "/api/collect/bridge/next":
+            return self._bridge_next()
+        if path == "/api/collect/bridge/result":
+            return self._bridge_result()
+        # 数据推送：带 Bearer 时走令牌鉴权；否则落回登录会话 + CSRF 校验
+        if path == "/api/feed/ingest":
+            tok_raw = self._bearer_token()
+            if tok_raw:
+                row = tokens.verify_token(tok_raw)
+                if not row:
+                    return self._json(401, {"error": "令牌无效或已吊销"})
+                if not tokens.has_scope(row, "feed:ingest"):
+                    return self._json(403, {"error": "令牌缺少权限: feed:ingest"})
+                body = self._read_json_body()
+                if body is None:
+                    return self._json(400, {"error": "bad json"})
+                return self._feed_ingest(body, int(row["user_id"]), node=f"token:{row.get('name') or ''}")
+
         user = self._user()
         if path == "/api/auth/logout":
             token = self._session_token()
@@ -716,6 +1079,23 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("body must be object")
         except Exception:
             return self._json(400, {"error": "bad json"})
+
+        # ---- 采集、分发与令牌 ----
+        if path == "/api/collect" or path.startswith("/api/collect/"):
+            return self._collect_post(path, body, uid)
+        if path.startswith("/api/feed/"):
+            return self._feed_post(path, body, uid)
+        if path == "/api/tokens":
+            try:
+                tok = tokens.add_token(str(body.get("name") or ""), body.get("scopes") or "", uid)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"token": tok})
+        if path == "/api/tokens/revoke":
+            ref = str(body.get("id") or body.get("name") or "").strip()
+            if not tokens.revoke_token(ref, uid):
+                return self._json(404, {"error": "not found"})
+            return self._json(200, {"revoked": True})
 
         # ---- 账号与 Key 配置 ----
         if path == "/api/auth/password":
@@ -1059,6 +1439,8 @@ class _Server(ThreadingHTTPServer):
 
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     store.init_db()
+    if collect.scheduler_enabled():
+        collect.start_scheduler_thread()
     httpd = _Server((host, port), Handler)
     print(f"http://{host}:{port}", flush=True)
     if host == "127.0.0.1":

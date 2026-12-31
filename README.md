@@ -23,6 +23,7 @@
 - Key 解析顺序：当前登录用户的 Key（同 provider 可存多条；未设「首选」时按最久未使用轮换，设为首选固定优先）→ CLI 本地回退 `api_key_file` / `api_key_env`（`DASHSCOPE_API_KEY`）。
 - 媒体生成类组件（DashScope 文生图 / 图生视频 / 语音合成，模板写 `Bearer {{env.DASHSCOPE_API_KEY}}`）调用时同样按当前登录用户的 Key 解析同名环境变量，按用户隔离，未配置时回退进程环境；`python tools/register_media_components.py` 可注册这组 API 能力与本地合成组件 `compose_shots`。
 - 数据目录 `data/`（SQLite 库、素材、工作目录、`.master_key`）与 `.workbuddy/` 均已忽略，不入库。
+- **可选依赖**：网站采集的 `aiohttp` 引擎需要 `aiohttp`，`playwright` 引擎需要 `playwright` 及其浏览器内核（`pip install aiohttp` / `pip install playwright && python -m playwright install chromium`）；不安装时服务照常运行，只有对应引擎报 `EngineUnavailable`，扩展引擎与数据分发不依赖第三方库。
 
 ### 2.1 模型池与自适应选型（P5）
 
@@ -208,16 +209,53 @@ python -m omni canvas apply <canvas_id> --ops ops.json --expected-version 3 --ow
 - **端口类型词汇**：新增 `port_types` 表与 `GET /api/port-types`；内置 `text/image/video/audio/json/any/asset/file`，库内类型词可声明父类型（如 `subtitle → text`），连线校验按父链兼容判断；内置名称不可覆写。
 - **提示词**：`config/roles.json` 升到 v11，oct 系统提示补充 `graph` 动作与各工具参数说明、媒体需求优先使用画布的规则，以及 `evolve` 的类型清单与契约审批说明。
 
-## 6 测试
+## 6 采集与数据分发（定时网站采集 + omni 集群化）
+
+框架内置「定时采集网站 → 结构化字段抽取 → 入库去重 → 订阅推送 / 游标拉取」，并可用同一套协议在多个 omni 节点之间交换数据。设计细节见 [`docs/采集与分发设计.md`](docs/采集与分发设计.md)。
+
+- **三种采集引擎**：`aiohttp`（并发 HTTP 抓取，解析静态 HTML 或 JSON）、`playwright`（无头 Chromium/Chrome/Edge 渲染 JS 页面并可执行点击/填写等动作）、`extension`（把任务交给安装了 [`extension/omni-collector`](extension/omni-collector/README.md) 的 Chrome/Edge，在真实登录态浏览器里打开页面并回传 HTML）。前两者在服务端执行，缺失依赖时运行记录标 `failed` 并给出安装提示；扩展引擎为异步桥接（运行状态 `waiting_browser`，`--wait` 可同步等待）。
+- **字段抽取**（`omni/scrape.py`，零依赖）：HTML 用 CSS 子集选择器（标签、`#id`、`.class`、`[attr]` 及 `^= $= *= ~=`、后代、`>`、逗号分组；不支持伪类/兄弟），JSON 用点路径 `data.items[0].title`；字段支持 `selector / attr(text|html|属性) / all / absolute / regex+group / default` 与 `limit`。
+- **定时计划**：`every`（秒数或 `30s / 10m / 2h / 1d`）或 5 段 cron（`分 时 日 月 周`，支持 `* , - /` 与英文月/周缩写）。`web.serve()` 启动进程内调度线程（每 `OMNI_SCHEDULER_POLL` 秒，默认 30）执行到期计划并重试投递；`OMNI_SCHEDULER=off` 可关闭自动调度（手动运行/`omni collect tick` 仍可用），适合低配服务器。
+- **数据协议 `omni.feed.v1`**：信封含 `schema / dataset / source / batch_id / produced_at / records[]`；记录字段 `key / title / url / summary / content / published_at / tags / raw`（未知字段保留），按 `(dataset, key)` 去重，坏记录逐条拒绝不影响同批。推送接口 `POST /api/feed/ingest`（`feed:ingest` 令牌或登录会话），游标拉取 `GET /api/feed/pull?dataset=&cursor=&limit=`（`feed:pull` 令牌，返回新的 `cursor` 与 `has_more`）。订阅用 webhook 把新批次按同一信封推给目标端（`Authorization: Bearer`，失败指数退避、最多 5 次）。
+- **服务令牌**：`omni token add <name> --scope feed:ingest,feed:pull,bridge`（明文只显示一次，库里只存哈希）；`feed:*` 用于节点间推/拉，`bridge` 专用于浏览器扩展。
+
+```bash
+# 采集器与运行
+omni collect add news.json          # {name, engine, spec} 或直接 spec；同名即更新并 version+1
+omni collect list / show <ref> / enable <ref> / disable <ref> / remove <ref>
+omni collect run <ref> [--wait] [--timeout 60] [--json]
+omni collect runs [--collector <id>] / result <run_id> / tick
+omni collect ops --steps steps.json [--wait]        # 经浏览器扩展执行 open/wait/click/fill/press/scroll/extract
+
+# 定时计划
+omni collect schedule add news --every 10m
+omni collect schedule add news --cron "0 */2 * * *"
+omni collect schedule list / pause <ref> / resume <ref> / remove <ref>
+
+# 数据推送、拉取与订阅
+omni feed push data.json [--dataset ds --source src] [--no-dispatch] [--json]
+omni feed pull [--dataset ds] [--cursor 0] [--limit 100] [--out out.json]
+omni feed subscribe to-node-b https://b.example.com/api/feed/ingest --dataset news.example --token omni_...
+omni feed subscriptions / unsubscribe <ref> / deliveries / deliver
+
+# 令牌
+omni token add node-a --scope feed:ingest,feed:pull / list / revoke <ref>
+```
+
+- **集群化**：节点 B 建 `feed:ingest` 令牌后，节点 A `omni feed subscribe` 指向 B 的 `/api/feed/ingest` 即可持续推送；或节点 B 用 `feed:pull` 令牌定时从 A 的 `/api/feed/pull` 按 `cursor` 增量拉取。每对节点一套令牌与订阅，数据集建议用 `<业务>.<来源>` 命名。
+- **Web 接口**：`/api/collect/collectors*`、`/api/collect/runs*`、`/api/collect/schedules*`、`/api/collect/tick`、`/api/collect/browser/ops`、`/api/collect/bridge/{status,next,result,tasks}`、`/api/feed/{ingest,pull,datasets,records,batches,subscriptions,deliveries,deliver}`、`/api/tokens*`；机器接口用 Bearer / `X-Omni-Bridge-Token` 头，`/api/collect/bridge/*` 与 `/api/feed/*` 支持跨域预检（`OPTIONS`）。
+- **浏览器扩展**：`extension/omni-collector/` 为 Manifest V3 扩展（Chrome/Edge 通用），在扩展设置页填服务器地址与 `bridge` 令牌并启用后，后台长轮询领取任务、操作隐藏标签页并回传结果；用法见 [`extension/omni-collector/README.md`](extension/omni-collector/README.md)。
+
+## 7 测试
 
 ```bash
 python -m unittest discover -s tests -p "test_*.py"
 python tests/e2e_runner.py
 ```
 
-单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、后台运行状态不提前结束、apply 并发冲突与回滚、模板保存/发布限制、节点媒体模型参数透传与 usage 记录及画布 Web 接口（含版本 diff 与端口类型词接口）；`tests/test_p4_collab.py` 覆盖 P4：图差异与端口类型词父子兼容、受控图工具全链路与结构化错误、编排器 `graph` 动作循环/画布绑定/上下文注入/AI 版本来源、`evolve` 模板/契约/端口类型词的提案、审批、拒绝与回滚；`tests/test_p5_models.py` 覆盖 P5：档位元数据与媒体名录解析、Key 可用性、oct 上下文注入、按子任务选档与台账、选定规划档位生成计划及各类回退、媒体模型写入画布节点与 diff。画布界面另用本地 Playwright 脚本（不随仓库分发，避免引入非标准库依赖）在离线模拟 provider 上走查模板新建/套用、节点与组参数编辑、运行轮询、产物预览、时间线槽位重排、版本只读/标签/回滚、版本 diff 对话框、存为模板与加删节点的校验联动。
+单元测试与离线端到端回归不访问外网，使用脚本化模型响应；`tests/test_auth.py` 覆盖账号、会话、API Key 加密与多用户隔离；`tests/test_canvas.py` 覆盖画布图模型、结构校验、规则档位、契约、模板与画布 CLI；`tests/test_graph_runner.py` 用模拟 provider + 真实 FFmpeg 验证两镜短剧全链路、槽位重排只重新合成、改一个镜头只重跑该分支、失败隔离与重试、预算阻断、缺 Key 预检、强制重跑、后台运行状态不提前结束、apply 并发冲突与回滚、模板保存/发布限制、节点媒体模型参数透传与 usage 记录及画布 Web 接口（含版本 diff 与端口类型词接口）；`tests/test_p4_collab.py` 覆盖 P4：图差异与端口类型词父子兼容、受控图工具全链路与结构化错误、编排器 `graph` 动作循环/画布绑定/上下文注入/AI 版本来源、`evolve` 模板/契约/端口类型词的提案、审批、拒绝与回滚；`tests/test_p5_models.py` 覆盖 P5：档位元数据与媒体名录解析、Key 可用性、oct 上下文注入、按子任务选档与台账、选定规划档位生成计划及各类回退、媒体模型写入画布节点与 diff。`tests/test_feed.py` 覆盖数据分发：信封校验、入库去重与拒绝明细、游标分页、订阅投递（Bearer 头、失败退避与 5 次上限、数据集过滤）、服务令牌权限隔离；`tests/test_collect.py` 覆盖网站采集：DOM 与 CSS/JSON 抽取、采集器校验、`aiohttp` 引擎对本地 stub 站点的抓取与部分失败、`playwright` 可选引擎、扩展桥领取→回传→入库与租约重领、`ops` 动作、`every`/cron 解析与 `tick` 生命周期，以及采集/计划/桥接/令牌/feed 的 Web 接口与 CORS 预检。画布界面另用本地 Playwright 脚本（不随仓库分发，避免引入非标准库依赖）在离线模拟 provider 上走查模板新建/套用、节点与组参数编辑、运行轮询、产物预览、时间线槽位重排、版本只读/标签/回滚、版本 diff 对话框、存为模板与加删节点的校验联动。
 
-## 7 目录结构
+## 8 目录结构
 
 | 路径 | 内容 |
 | --- | --- |
@@ -231,8 +269,12 @@ python tests/e2e_runner.py
 | `omni/web.py`、`omni/static/index.html`、`omni/static/login.html` | Web 服务、登录页与单页工作台 |
 | `omni/evolve.py`、`omni/vcs.py` | 自我进化：fork 内修改源码、候选审批与合并 |
 | `omni/capabilities.py`、`omni/invoke.py` | 能力注册表与组件调用 |
+| `omni/scrape.py` | 零依赖 HTML DOM / CSS 子集选择器 / JSON 路径与字段抽取 |
+| `omni/collect.py` | 采集器（aiohttp / playwright / extension）、扩展桥任务队列、cron 调度与调度线程 |
+| `omni/feed.py`、`omni/tokens.py` | `omni.feed.v1` 数据入库去重、订阅投递与游标拉取；服务令牌与权限 |
+| `extension/omni-collector/` | Chrome/Edge MV3 扩展：领取桥接任务、操作标签页并回传结果 |
 | `omni/providers.py`、`omni/evaluator.py` | 模型调用与评审聚合 |
 | `config/` | 模型、角色提示词、策略配置；`contracts/` 示例契约、`templates/` 官方模板（均可删改） |
 | `tests/` | 单元测试与离线回归用例 |
 | `tools/` | 媒体合成与组件注册脚本 |
-| `docs/` | 项目理解与选型记录；[`画布与模板库设计.md`](docs/画布与模板库设计.md) 为画布设计稿 |
+| `docs/` | 项目理解与选型记录；[`画布与模板库设计.md`](docs/画布与模板库设计.md) 为画布设计稿；[`采集与分发设计.md`](docs/采集与分发设计.md) 为采集、分发与集群化设计稿 |

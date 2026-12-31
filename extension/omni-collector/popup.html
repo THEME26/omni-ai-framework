@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Omni 采集助手</title>
+  <style>
+    body { font: 13px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; padding: 12px 14px; width: 280px; color: #0f172a; }
+    h1 { font-size: 14px; margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; margin-right: 6px; vertical-align: 1px; }
+    .dot.on { background: #16a34a; } .dot.busy { background: #2563eb; } .dot.err { background: #dc2626; } .dot.warn { background: #d97706; }
+    .row { margin: 6px 0; color: #334155; word-break: break-all; }
+    .muted { color: #64748b; }
+    .btns { display: flex; gap: 8px; margin-top: 10px; }
+    button { flex: 1; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; cursor: pointer; font-size: 12px; }
+    button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    label.switch { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: #334155; }
+  </style>
+</head>
+<body>
+  <h1>Omni 采集助手</h1>
+  <div class="row"><span id="dot" class="dot"></span><span id="status">加载中…</span></div>
+  <div class="row muted">服务器：<span id="server">未配置</span></div>
+  <div class="row muted">令牌：<span id="token">未配置</span></div>
+  <div class="row muted" id="lastTask"></div>
+  <label class="switch"><input type="checkbox" id="enabled" /> 启用轮询（领取采集任务）</label>
+  <div class="btns">
+    <button id="poll" class="primary">立即轮询</button>
+    <button id="options">打开设置</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

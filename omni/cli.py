@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from omni import capabilities, config as cfg
-from omni import evolve, invoke, orchestrator, store, workspace
+from omni import collect, evolve, feed, invoke, orchestrator, store, tokens, workspace
 
 
 def _setup_stdout() -> None:
@@ -1062,6 +1062,300 @@ def cmd_template(args) -> int:
     return 2
 
 
+def _read_json_file(path: str):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as e:
+        raise ValueError(f"读取文件失败: {e}")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"JSON 解析失败: {e}")
+
+
+def _print_collect_run(run: dict) -> None:
+    line = (
+        f"运行 {run['id']} | {run.get('engine', '')} | {run['status']} | 抓取 {run['fetched']} 页 | "
+        f"记录 {run['records']} | 入库 {run['accepted']} | 重复 {run['duplicates']}"
+    )
+    print(line)
+    if run.get("error"):
+        print("错误: " + str(run["error"])[:1000])
+    stats = run.get("stats") or {}
+    if stats.get("batch_id"):
+        print(f"批次: {stats['batch_id']}  订阅投递: {stats.get('deliveries', 0)}")
+    if run.get("bridge_task_id") and run["status"] == "waiting_browser":
+        print(f"桥接任务: {run['bridge_task_id']}（等待 Chrome/Edge 扩展领取；安装扩展后用令牌轮询）")
+
+
+def cmd_collect(args) -> int:
+    store.init_db()
+    sub = args.collect_cmd
+    try:
+        if sub == "add":
+            obj = _read_json_file(args.file)
+            if not isinstance(obj, dict):
+                raise ValueError("文件须为 JSON 对象")
+            spec = obj.get("spec") if "spec" in obj else obj
+            name = args.name or obj.get("name") or ""
+            engine = args.engine or obj.get("engine") or ""
+            owner = _resolve_owner(args.owner, default=0)
+            col = collect.save_collector(
+                owner, str(name), str(engine), spec, description=str(obj.get("description") or "")
+            )
+            if args.json:
+                print(json.dumps(col, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"采集器 {col['id']} v{col['version']}  {col['name']}  engine={col['engine']}  "
+                    f"dataset={col['spec']['dataset']}  urls={len(col['spec']['urls'])}"
+                )
+            return 0
+        if sub == "list":
+            cols = collect.list_collectors(_owner_arg(args))
+            if args.json:
+                print(json.dumps(cols, ensure_ascii=False, indent=2))
+                return 0
+            if not cols:
+                print("暂无采集器")
+                return 0
+            for c in cols:
+                state = "启用" if c["enabled"] else "停用"
+                print(f"{c['id']}  {c['engine']:<10}  {c['name']}  dataset={c['spec'].get('dataset', '')}  {state}")
+            return 0
+        if sub == "show":
+            col = collect.get_collector(args.ref, owner_id=_owner_arg(args))
+            if not col:
+                raise collect.CollectError(f"采集器不存在: {args.ref}")
+            print(json.dumps(col, ensure_ascii=False, indent=2))
+            return 0
+        if sub == "remove":
+            if not collect.delete_collector(args.ref, _owner_arg(args)):
+                raise collect.CollectError(f"采集器不存在: {args.ref}")
+            print("已删除")
+            return 0
+        if sub in ("enable", "disable"):
+            col = collect.set_collector_enabled(args.ref, _owner_arg(args), sub == "enable")
+            if not col:
+                raise collect.CollectError(f"采集器不存在: {args.ref}")
+            print(f"{col['name']} -> {'启用' if col['enabled'] else '停用'}")
+            return 0
+        if sub == "run":
+            run = collect.run_collector(
+                args.ref, owner_id=_owner_arg(args), trigger="manual", wait=args.wait, timeout=args.timeout
+            )
+            if args.json:
+                print(json.dumps(run, ensure_ascii=False, indent=2))
+            else:
+                _print_collect_run(run)
+            return 0 if run["status"] != "failed" else 1
+        if sub == "runs":
+            cid = None
+            if args.collector:
+                col = collect.get_collector(args.collector, owner_id=_owner_arg(args))
+                if not col:
+                    raise collect.CollectError(f"采集器不存在: {args.collector}")
+                cid = col["id"]
+            runs = collect.list_runs(collector_id=cid, owner_id=_owner_arg(args), limit=args.limit)
+            if args.json:
+                print(json.dumps(runs, ensure_ascii=False, indent=2))
+                return 0
+            if not runs:
+                print("暂无运行记录")
+                return 0
+            for r in runs:
+                print(
+                    f"{r['id']}  {r['status']:<15}  {r['engine']:<10}  fetched={r['fetched']} "
+                    f"records={r['records']} accepted={r['accepted']}  {r['created_at']}"
+                )
+            return 0
+        if sub == "result":
+            run = collect.get_run(args.run_id, owner_id=_owner_arg(args))
+            if not run:
+                raise collect.CollectError(f"运行不存在: {args.run_id}")
+            print(json.dumps(run, ensure_ascii=False, indent=2))
+            return 0
+        if sub == "tick":
+            out = collect.tick(owner_id=_owner_arg(args))
+            print(json.dumps(out, ensure_ascii=False, indent=2) if args.json else
+                  (f"已执行 {len(out)} 个到期计划" + "".join(
+                      f"\n  {o['schedule_id']} -> {o['status']} {o.get('run_id') or ''}" for o in out)))
+            return 0
+        if sub == "ops":
+            steps = _read_json_file(args.steps)
+            if isinstance(steps, dict):
+                steps = steps.get("steps") or steps.get("actions")
+            task = collect.run_browser_ops(
+                _resolve_owner(args.owner, default=0), steps, wait=args.wait, timeout=args.timeout
+            )
+            print(json.dumps(task, ensure_ascii=False, indent=2))
+            return 0 if task.get("status") != "failed" else 1
+        if sub == "schedule":
+            sch_cmd = args.schedule_cmd
+            if sch_cmd == "add":
+                trig = {}
+                if args.every is not None:
+                    trig["every"] = args.every
+                if args.cron is not None:
+                    trig["cron"] = args.cron
+                if not trig:
+                    raise collect.CollectError("需要 --every 或 --cron")
+                sch = collect.save_schedule(
+                    _resolve_owner(args.owner, default=0),
+                    args.collector,
+                    trig,
+                    name=args.name or "",
+                    enabled=not args.disabled,
+                )
+                if args.json:
+                    print(json.dumps(sch, ensure_ascii=False, indent=2))
+                else:
+                    nxt = sch.get("next_run_at")
+                    print(f"计划 {sch['id']}  {sch['name']}  trigger={sch['trigger']}  "
+                          f"{'启用' if sch['enabled'] else '停用'}  next_run_at={nxt}")
+                return 0
+            if sch_cmd == "list":
+                items = collect.list_schedules(_owner_arg(args))
+                if args.json:
+                    print(json.dumps(items, ensure_ascii=False, indent=2))
+                    return 0
+                if not items:
+                    print("暂无采集计划")
+                    return 0
+                for s in items:
+                    print(f"{s['id']}  {s['name']}  {s.get('collector_name') or s['collector_id']}  "
+                          f"trigger={s['trigger']}  {'启用' if s['enabled'] else '停用'}  "
+                          f"last={s.get('last_status') or '-'}  next_run_at={s.get('next_run_at')}")
+                return 0
+            if sch_cmd in ("pause", "resume"):
+                sch = collect.set_schedule_enabled(args.ref, _owner_arg(args), sch_cmd == "resume")
+                if not sch:
+                    raise collect.CollectError(f"计划不存在: {args.ref}")
+                print(f"{sch['name']} -> {'启用' if sch['enabled'] else '停用'}")
+                return 0
+            if sch_cmd == "remove":
+                if not collect.delete_schedule(args.ref, _owner_arg(args)):
+                    raise collect.CollectError(f"计划不存在: {args.ref}")
+                print("已删除")
+                return 0
+    except (collect.CollectError, ValueError, OSError) as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    return 2
+
+
+def cmd_feed(args) -> int:
+    store.init_db()
+    sub = args.feed_cmd
+    try:
+        if sub == "push":
+            data = _read_json_file(args.file)
+            if isinstance(data, list):
+                env = {"schema": feed.FEED_SCHEMA, "dataset": args.dataset or "", "source": args.source or "",
+                       "records": data}
+            elif isinstance(data, dict):
+                env = dict(data)
+                if args.dataset:
+                    env["dataset"] = args.dataset
+                if args.source:
+                    env["source"] = args.source
+                env.setdefault("schema", feed.FEED_SCHEMA)
+            else:
+                raise feed.FeedError("文件须为信封对象（含 records）或记录数组")
+            report = feed.ingest_envelope(
+                env,
+                user_id=_resolve_owner(args.owner, default=0),
+                dispatch=not args.no_dispatch,
+                sync=True,
+            )
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"批次 {report['batch_id']} -> dataset={report['dataset']}  收到 {report['received']}  "
+                    f"入库 {report['accepted']}  重复 {report['duplicates']}  拒绝 {len(report['rejected'])}  "
+                    f"投递 {report['deliveries']}"
+                )
+                for r in report["rejected"][:10]:
+                    print(f"  [拒绝 #{r['index']}] {r['error']}")
+            return 0 if report["accepted"] > 0 or not report["rejected"] else 1
+        if sub == "pull":
+            res = feed.pull_records(dataset=args.dataset, cursor=args.cursor, limit=args.limit)
+            text = json.dumps(res, ensure_ascii=False, indent=2)
+            if args.out:
+                Path(args.out).write_text(text, encoding="utf-8")
+                print(f"{args.out}  count={res['count']} cursor={res['cursor']} has_more={res['has_more']}")
+            else:
+                print(text)
+            return 0
+        if sub == "datasets":
+            items = feed.list_datasets()
+            print(json.dumps(items, ensure_ascii=False, indent=2) if args.json else
+                  ("\n".join(f"{d['dataset']}  count={d['count']}  last_seq={d['last_seq']}" for d in items) or "暂无数据"))
+            return 0
+        if sub == "records":
+            items = feed.list_records(dataset=args.dataset, limit=args.limit)
+            print(json.dumps(items, ensure_ascii=False, indent=2))
+            return 0
+        if sub == "batches":
+            print(json.dumps(feed.list_batches(dataset=args.dataset, limit=args.limit), ensure_ascii=False, indent=2))
+            return 0
+        if sub == "subscribe":
+            sub_rec = feed.add_subscription(
+                _resolve_owner(args.owner, default=0),
+                args.name,
+                args.target_url,
+                dataset=args.dataset,
+                token=args.token or "",
+                enabled=not args.disabled,
+            )
+            print(json.dumps(sub_rec, ensure_ascii=False, indent=2))
+            return 0
+        if sub == "subscriptions":
+            print(json.dumps(feed.list_subscriptions(_owner_arg(args)), ensure_ascii=False, indent=2))
+            return 0
+        if sub == "unsubscribe":
+            if not feed.delete_subscription(args.ref, _owner_arg(args)):
+                raise feed.FeedError(f"订阅不存在: {args.ref}")
+            print("已删除")
+            return 0
+        if sub == "deliveries":
+            print(json.dumps(feed.list_deliveries(_owner_arg(args), limit=args.limit), ensure_ascii=False, indent=2))
+            return 0
+        if sub == "deliver":
+            print(json.dumps(feed.deliver_pending(), ensure_ascii=False))
+            return 0
+    except (feed.FeedError, ValueError, OSError) as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    return 2
+
+
+def cmd_token(args) -> int:
+    store.init_db()
+    sub = args.token_cmd
+    try:
+        if sub == "add":
+            tok = tokens.add_token(args.name, args.scope, _resolve_owner(args.owner, default=0))
+            if args.json:
+                print(json.dumps(tok, ensure_ascii=False, indent=2))
+            else:
+                print(f"令牌 {tok['id']}  {tok['name']}  scopes={','.join(tok['scopes'])}")
+                print(f"明文（仅显示一次）: {tok['token']}")
+            return 0
+        if sub == "list":
+            print(json.dumps(tokens.list_tokens(_owner_arg(args)), ensure_ascii=False, indent=2))
+            return 0
+        if sub == "revoke":
+            ref = args.ref
+            if not tokens.revoke_token(ref, _owner_arg(args)):
+                raise ValueError(f"令牌不存在: {ref}")
+            print("已吊销")
+            return 0
+    except ValueError as e:
+        print(f"失败: {e}", file=sys.stderr)
+        return 1
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     _setup_stdout()
     parser = argparse.ArgumentParser(prog="omni")
@@ -1380,6 +1674,172 @@ def main(argv: list[str] | None = None) -> int:
     tsv.add_argument("--allow-command", action="store_true", help="允许团队模板包含命令类能力（管理员）")
     tsv.add_argument("--json", action="store_true")
     tsv.set_defaults(fn=cmd_template)
+
+    # ---- 采集（collect）----
+    p_col = sub.add_parser("collect", help="网站采集：采集器、立即运行、运行记录、定时计划、扩展桥浏览器操作")
+    colsub = p_col.add_subparsers(dest="collect_cmd", required=True)
+
+    co = colsub.add_parser("add", help="从 JSON 文件新建或更新采集器（按名称 upsert）")
+    co.add_argument("file", help="采集器 JSON（含 name/engine/spec 或直接是 spec + --name/--engine）")
+    co.add_argument("--name", default=None)
+    co.add_argument("--engine", choices=list(collect.ENGINES), default=None)
+    co.add_argument("--owner", default=None, help="归属用户（用户名或 id），缺省 0")
+    co.add_argument("--json", action="store_true")
+    co.set_defaults(fn=cmd_collect)
+
+    cl_ = colsub.add_parser("list", help="列出采集器")
+    cl_.add_argument("--owner", default=None)
+    cl_.add_argument("--json", action="store_true")
+    cl_.set_defaults(fn=cmd_collect)
+
+    cs_ = colsub.add_parser("show", help="查看采集器定义")
+    cs_.add_argument("ref", help="采集器 id 或名称")
+    cs_.add_argument("--owner", default=None)
+    cs_.set_defaults(fn=cmd_collect)
+
+    cr_ = colsub.add_parser("remove", help="删除采集器（同时删除其计划）")
+    cr_.add_argument("ref")
+    cr_.add_argument("--owner", default=None)
+    cr_.set_defaults(fn=cmd_collect)
+
+    ce = colsub.add_parser("enable", help="启用采集器")
+    ce.add_argument("ref")
+    ce.add_argument("--owner", default=None)
+    ce.set_defaults(fn=cmd_collect)
+    cd = colsub.add_parser("disable", help="停用采集器")
+    cd.add_argument("ref")
+    cd.add_argument("--owner", default=None)
+    cd.set_defaults(fn=cmd_collect)
+
+    crun = colsub.add_parser("run", help="立即运行一次采集")
+    crun.add_argument("ref", help="采集器 id 或名称")
+    crun.add_argument("--owner", default=None)
+    crun.add_argument("--wait", action="store_true", help="extension 引擎：等待浏览器扩展回传（默认立即返回 waiting_browser）")
+    crun.add_argument("--timeout", type=float, default=None, help="--wait 的最长等待秒数")
+    crun.add_argument("--json", action="store_true")
+    crun.set_defaults(fn=cmd_collect)
+
+    cruns = colsub.add_parser("runs", help="列出采集运行记录")
+    cruns.add_argument("--collector", default=None)
+    cruns.add_argument("--owner", default=None)
+    cruns.add_argument("--limit", type=int, default=20)
+    cruns.add_argument("--json", action="store_true")
+    cruns.set_defaults(fn=cmd_collect)
+
+    cres = colsub.add_parser("result", help="查看单次运行详情（含每页统计与错误）")
+    cres.add_argument("run_id")
+    cres.add_argument("--owner", default=None)
+    cres.set_defaults(fn=cmd_collect)
+
+    ctick = colsub.add_parser("tick", help="立即执行所有到期的启用计划（不等待下个调度周期）")
+    ctick.add_argument("--owner", default=None)
+    ctick.add_argument("--json", action="store_true")
+    ctick.set_defaults(fn=cmd_collect)
+
+    cops = colsub.add_parser("ops", help="通过浏览器扩展执行操作步骤（open/wait/click/fill/press/scroll/extract）")
+    cops.add_argument("--steps", required=True, help="步骤 JSON 文件（数组或 {steps:[...]}）")
+    cops.add_argument("--owner", default=None)
+    cops.add_argument("--wait", action="store_true", help="等待扩展回传结果")
+    cops.add_argument("--timeout", type=float, default=30)
+    cops.set_defaults(fn=cmd_collect)
+
+    csch = colsub.add_parser("schedule", help="定时计划：新增 / 列表 / 暂停 / 恢复 / 删除")
+    schsub = csch.add_subparsers(dest="schedule_cmd", required=True)
+    sa = schsub.add_parser("add", help="为采集器添加定时计划")
+    sa.add_argument("collector", help="采集器 id 或名称")
+    sa.add_argument("--every", default=None, help="间隔：秒数或 30s / 10m / 2h / 1d")
+    sa.add_argument("--cron", default=None, help="5 段 cron 表达式：分 时 日 月 周（如 0 */2 * * *）")
+    sa.add_argument("--name", default="")
+    sa.add_argument("--owner", default=None)
+    sa.add_argument("--disabled", action="store_true", help="创建为停用状态")
+    sa.add_argument("--json", action="store_true")
+    sa.set_defaults(fn=cmd_collect)
+    sl = schsub.add_parser("list", help="列出定时计划")
+    sl.add_argument("--owner", default=None)
+    sl.add_argument("--json", action="store_true")
+    sl.set_defaults(fn=cmd_collect)
+    for act in ("pause", "resume", "remove"):
+        sp = schsub.add_parser(act, help={"pause": "暂停计划", "resume": "恢复计划", "remove": "删除计划"}[act])
+        sp.add_argument("ref", help="计划 id 或名称")
+        sp.add_argument("--owner", default=None)
+        sp.set_defaults(fn=cmd_collect)
+
+    # ---- 数据分发（feed）----
+    p_feed = sub.add_parser("feed", help="数据分发：按 omni.feed.v1 信封推送 / 拉取 / 订阅投递")
+    feedsub = p_feed.add_subparsers(dest="feed_cmd", required=True)
+
+    fp = feedsub.add_parser("push", help="把信封 JSON 或记录数组推送到数据总线")
+    fp.add_argument("file")
+    fp.add_argument("--dataset", default=None)
+    fp.add_argument("--source", default=None)
+    fp.add_argument("--owner", default=None)
+    fp.add_argument("--no-dispatch", action="store_true", help="只入库，不触发订阅投递")
+    fp.add_argument("--json", action="store_true")
+    fp.set_defaults(fn=cmd_feed)
+
+    fpl = feedsub.add_parser("pull", help="按 seq 游标拉取数据（输出 omni.feed.v1 信封）")
+    fpl.add_argument("--dataset", default=None)
+    fpl.add_argument("--cursor", type=int, default=0)
+    fpl.add_argument("--limit", type=int, default=100)
+    fpl.add_argument("--out", default=None, help="写入文件而不是打印")
+    fpl.set_defaults(fn=cmd_feed)
+
+    fd = feedsub.add_parser("datasets", help="列出数据集")
+    fd.add_argument("--json", action="store_true")
+    fd.set_defaults(fn=cmd_feed)
+
+    fr = feedsub.add_parser("records", help="查看最新记录")
+    fr.add_argument("--dataset", default=None)
+    fr.add_argument("--limit", type=int, default=50)
+    fr.set_defaults(fn=cmd_feed)
+
+    fb = feedsub.add_parser("batches", help="查看批次记录")
+    fb.add_argument("--dataset", default=None)
+    fb.add_argument("--limit", type=int, default=50)
+    fb.set_defaults(fn=cmd_feed)
+
+    fs = feedsub.add_parser("subscribe", help="登记 webhook 订阅（新数据推送同一信封格式）")
+    fs.add_argument("name")
+    fs.add_argument("target_url")
+    fs.add_argument("--dataset", default="*")
+    fs.add_argument("--token", default="", help="目标端 Bearer 令牌（可省）")
+    fs.add_argument("--owner", default=None)
+    fs.add_argument("--disabled", action="store_true")
+    fs.set_defaults(fn=cmd_feed)
+
+    fsl = feedsub.add_parser("subscriptions", help="列出订阅")
+    fsl.add_argument("--owner", default=None)
+    fsl.set_defaults(fn=cmd_feed)
+
+    fu = feedsub.add_parser("unsubscribe", help="删除订阅")
+    fu.add_argument("ref")
+    fu.add_argument("--owner", default=None)
+    fu.set_defaults(fn=cmd_feed)
+
+    fdl = feedsub.add_parser("deliveries", help="查看投递记录")
+    fdl.add_argument("--owner", default=None)
+    fdl.add_argument("--limit", type=int, default=50)
+    fdl.set_defaults(fn=cmd_feed)
+
+    fdv = feedsub.add_parser("deliver", help="立即重试到期未投递项")
+    fdv.set_defaults(fn=cmd_feed)
+
+    # ---- 服务令牌（token）----
+    p_tok = sub.add_parser("token", help="服务令牌：集群节点（feed:ingest / feed:pull）与浏览器扩展桥（bridge）")
+    toksub = p_tok.add_subparsers(dest="token_cmd", required=True)
+    ta = toksub.add_parser("add", help="创建令牌（明文只显示一次）")
+    ta.add_argument("name")
+    ta.add_argument("--scope", required=True, help="逗号分隔：feed:ingest,feed:pull,bridge")
+    ta.add_argument("--owner", default=None)
+    ta.add_argument("--json", action="store_true")
+    ta.set_defaults(fn=cmd_token)
+    tl = toksub.add_parser("list", help="列出令牌（不含明文）")
+    tl.add_argument("--owner", default=None)
+    tl.set_defaults(fn=cmd_token)
+    tr = toksub.add_parser("revoke", help="吊销令牌（id 或名称）")
+    tr.add_argument("ref")
+    tr.add_argument("--owner", default=None)
+    tr.set_defaults(fn=cmd_token)
 
     args = parser.parse_args(argv)
     return args.fn(args)

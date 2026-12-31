@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Omni 采集助手 · 设置</title>
+  <style>
+    body { font: 14px/1.6 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; padding: 28px; background: #f8fafc; color: #0f172a; }
+    .card { max-width: 560px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 22px 24px; box-shadow: 0 2px 10px rgba(15,23,42,.04); }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    p.lead { color: #475569; margin: 0 0 18px; }
+    label { display: block; font-weight: 600; margin: 14px 0 6px; }
+    input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
+    .hint { color: #64748b; font-size: 12px; margin-top: 4px; }
+    .row { display: flex; gap: 10px; margin-top: 18px; }
+    button { padding: 8px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc; cursor: pointer; font-size: 13px; }
+    button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .msg { margin-top: 14px; font-size: 13px; min-height: 20px; }
+    .msg.ok { color: #15803d; } .msg.err { color: #b91c1c; }
+    .switch { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-weight: 600; }
+    code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+    ol { padding-left: 20px; color: #475569; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Omni 采集助手</h1>
+    <p class="lead">把当前浏览器接入 omni 集群的「扩展桥」。保存后后台会每隔约 20 秒长轮询一次，领取采集或浏览器操作任务。</p>
+
+    <label for="server">omni 服务器地址</label>
+    <input id="server" type="text" placeholder="https://your-omni.example.com 或 http://127.0.0.1:8765" />
+    <div class="hint">只填到端口，不要带路径，例如 <code>https://101.201.214.201</code>。</div>
+
+    <label for="token">桥接令牌（bridge 权限）</label>
+    <input id="token" type="password" placeholder="omni_..." />
+    <div class="hint">在服务器执行 <code>omni token add ext --scope bridge</code> 生成，明文只显示一次。</div>
+
+    <label class="switch"><input id="enabled" type="checkbox" /> 启用自动轮询</label>
+    <div class="hint">需要在 omni 里提前建好 <code>engine=extension</code> 的采集器，或通过 <code>/api/collect/browser/ops</code> 下发浏览器操作。</div>
+
+    <div class="row">
+      <button id="save" class="primary">保存</button>
+      <button id="test">测试连接</button>
+      <button id="poll">立即轮询</button>
+    </div>
+    <div id="msg" class="msg"></div>
+
+    <ol>
+      <li>在 Chrome 打开 <code>chrome://extensions</code>（Edge 为 <code>edge://extensions</code>），开启「开发者模式」。</li>
+      <li>点击「加载已解压的扩展程序」，选择本目录 <code>extension/omni-collector</code>。</li>
+      <li>填写服务器与令牌并保存，勾选「启用自动轮询」。</li>
+      <li>在 omni 中创建 extension 采集器并运行，浏览器会自动打开隐藏标签页抓取页面并回传 HTML。</li>
+    </ol>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

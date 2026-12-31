@@ -203,6 +203,11 @@ def init_db() -> None:
         from omni import graph_runner  # 延迟导入：画布运行记录表（canvas_runs）与 node_runs 迁移
 
         graph_runner.ensure_schema(conn)
+        from omni import collect, feed, tokens  # 延迟导入：采集、数据分发与服务令牌表
+
+        tokens.ensure_schema(conn)
+        feed.ensure_schema(conn)
+        collect.ensure_schema(conn)
 
     try:
         os.chmod(cfg.DB_PATH, 0o600)
