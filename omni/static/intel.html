@@ -946,8 +946,9 @@ function renderDigest(d){
     + (d.error ? `<span style="color:#b45309" title="${esc(d.error)}">模型调用未成功，已自动使用汇总引擎</span>` : "");
   const st = d.stats || {};
   const bc = st.by_category || {};
-  let chips = `<span>窗口内新发布 ${st.published_in_window != null ? st.published_in_window : st.sampled} 条</span>`
-    + `<span>涉及 ${st.companies || 0} 家公司</span>`;
+  let chips = `<span>窗口内新发 ${st.published_in_window != null ? st.published_in_window : (st.fresh_sampled || 0)} 条</span>`;
+  if(st.supplement_count) chips += `<span>近7天精选补充 ${st.supplement_count} 条</span>`;
+  chips += `<span>涉及 ${st.companies || 0} 家公司</span>`;
   for(const k of ["model","open_source","product","announcement","research"]){
     if(bc[k]) chips += `<span>${esc(catMeta(k).label)} ${bc[k]}</span>`;
   }

@@ -117,10 +117,12 @@ class TestDailyLogic(DigestTestBase):
         self.assertEqual(d["status"], "rule")
         self.assertIn("2026-12-31T07:00:00", d["window_start"])
         self.assertIn("2027-01-01T07:00:00", d["window_end"])
-        self.assertIn("OpenAI 午间发布全新推理模型", d["markdown"])
-        self.assertIn("Anthropic 清晨模型安全更新", d["markdown"])
-        self.assertNotIn("窗口外早报外条目Alpha", d["markdown"])
-        self.assertNotIn("DeepSeek 七点后发布条目", d["markdown"])
+        head_part, _, supp_part = d["markdown"].partition("近期重点回顾")
+        self.assertIn("OpenAI 午间发布全新推理模型", head_part)
+        self.assertIn("Anthropic 清晨模型安全更新", head_part)
+        self.assertNotIn("窗口外早报外条目Alpha", head_part)      # 头条区绝不混窗口外旧条目
+        self.assertIn("窗口外早报外条目Alpha", supp_part)           # 近7天补充区合理回顾
+        self.assertNotIn("DeepSeek 七点后发布条目", d["markdown"])  # 晚于 7 点 cutoff 的不进今天任何部分
         self.assertEqual(d["stats"]["published_in_window"], 2)
         # 恰好 07:00:00 发布属于下一个早报窗口 [今日07:00, 明日07:00)，互不重复
         self.assertNotIn("七点整边界发布模型", d["markdown"])
@@ -152,8 +154,47 @@ class TestDailyLogic(DigestTestBase):
         d = intel.generate_digest("2027-01-01", use_llm=True, triggered_by="manual",
                                   window_end_ts=self._ts("2027-01-01", "07:00"))
         self.assertEqual(d["status"], "rule")
-        self.assertIn("暂无新增", d["markdown"])
+        self.assertIn("暂无新发布", d["markdown"])
         self.assertEqual(d["stats"]["published_in_window"], 0)
+
+
+    def test_fresh_enough_no_supplement(self):
+        prev = "2026-12-31"
+        recs = [{"url": f"https://example.com/news/{i}", "title": f"窗口内新发条目编号{i}",
+                 "summary": f"摘要{i}", "company": "OpenAI", "category": "product",
+                 "published_at": f"{prev}T12:00:00+08:00"} for i in range(9)]
+        recs.append({"url": "https://example.com/old", "title": "两周前旧闻不应出现",
+                     "summary": "旧", "company": "OpenAI", "category": "model",
+                     "published_at": "2026-12-10T12:00:00+08:00"})
+        intel.upsert_items(recs, source_id="test")
+        d = intel.generate_digest("2027-01-01", use_llm=False,
+                                  window_end_ts=self._ts("2027-01-01", "07:00"))
+        self.assertEqual(d["stats"]["published_in_window"], 9)
+        self.assertEqual(d["stats"]["supplement_count"], 0)
+        self.assertNotIn("两周前旧闻不应出现", d["markdown"])
+        self.assertIn("窗口内新发条目编号0", d["markdown"])
+
+    def test_tick_scheduler_auto_at_7am_despite_manual(self):
+        dstr = "2027-01-01"
+        # 00:30 手动预生成今天简报：不应写入 last_auto_digest_date
+        manual = intel.generate_digest(dstr, sync=False, use_llm=False)
+        self.assertEqual(intel._kv_get("last_auto_digest_date", ""), "")
+        # 00:35 定时检查不触发
+        with mock.patch.object(intel, "sync_sources", return_value={"ok": True}) as sync_mock:
+            self.assertIsNone(intel.tick_daily_scheduler(self._ts(dstr, "00:35")))
+            self.assertEqual(intel._kv_get("last_auto_digest_date", ""), "")
+            # 07:00 准时触发（窗口严格到当天 07:00）
+            triggered = intel.tick_daily_scheduler(self._ts(dstr, "07:00") + 3)
+            self.assertEqual(triggered, dstr)
+            self.assertEqual(intel._kv_get("last_auto_digest_date", ""), dstr)
+            self.assertTrue(sync_mock.called)
+            d = intel.get_digest(dstr)
+            self.assertEqual(d["triggered_by"], "schedule")
+            self.assertIn("2027-01-01T07:00:00", d["window_end"])
+            # 同一天再次检查不会重复跑
+            sync_mock.reset_mock()
+            self.assertIsNone(intel.tick_daily_scheduler(self._ts(dstr, "07:05")))
+            self.assertFalse(sync_mock.called)
 
     def _fake_reg(self):
         spec = SimpleNamespace(provider="dashscope", model="qwen-test", ref="dashscope/qwen-test")

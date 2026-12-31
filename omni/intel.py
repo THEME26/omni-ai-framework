@@ -1953,47 +1953,73 @@ def get_latest_digest() -> dict | None:
 
 
 def collect_digest_items(start_ts: float, end_ts: float, *, limit: int = 120) -> tuple[list[dict], int]:
-    """窗口内新发布或新收录的条目（新发布优先，兼顾文档补录的较早日期条目）。"""
+    """返回 (素材列表, 窗口内新发布总数)。
+
+    - 窗口内新发：published_ts 落在半开区间 [start_ts, end_ts)（相邻两天 7 点互不重叠）。
+    - 当窗口内新发不足 8 条（周末/节假日空窗）时，补充近 7 天精选条目并打上 _in_window=False 标记，
+      由简报正文单独归入「近期重点回顾」小节，绝不混作今日新发。
+    """
     ensure_schema()
-    # 半开区间 [start_ts, end_ts)：严格相邻两天 7 点互不重叠，07:00 整点计入当天早报
-    hi = end_ts
+    lim = max(1, min(300, int(limit)))
     with _db() as conn:
-        rows = conn.execute(
-            """
-            SELECT * FROM intel_items
-            WHERE (published_ts >= ? AND published_ts < ?) OR (discovered_at >= ? AND discovered_at < ?)
-            ORDER BY CASE WHEN published_ts >= ? AND published_ts < ? THEN 0 ELSE 1 END,
-                     published_ts DESC, discovered_at DESC
-            LIMIT ?
-            """,
-            (start_ts, hi, start_ts, end_ts, start_ts, hi, max(1, min(300, int(limit)))),
+        frows = conn.execute(
+            "SELECT * FROM intel_items WHERE published_ts >= ? AND published_ts < ? "
+            "ORDER BY published_ts DESC, discovered_at DESC LIMIT ?",
+            (start_ts, end_ts, lim),
         ).fetchall()
-    out = [_item_out(r) for r in rows]
-    with _db() as conn:
-        pub_total = conn.execute(
+        pub_total = int(conn.execute(
             "SELECT COUNT(*) FROM intel_items WHERE published_ts >= ? AND published_ts < ?",
-            (start_ts, hi),
-        ).fetchone()[0]
-    for it in out:
-        it["in_window_published"] = (start_ts <= float(it.get("published_ts") or 0) < end_ts)
-    return out, int(pub_total)
+            (start_ts, end_ts),
+        ).fetchone()[0])
+        fresh = []
+        for r in frows:
+            d = _item_out(r)
+            d["_in_window"] = True
+            fresh.append(d)
+        supp: list[dict] = []
+        if len(fresh) < 8:
+            seen = {x["id"] for x in fresh}
+            low = end_ts - 7 * 86400
+            srows = conn.execute(
+                "SELECT * FROM intel_items WHERE published_ts >= ? AND published_ts < ? "
+                "ORDER BY is_featured DESC, published_ts DESC LIMIT 160",
+                (low, end_ts),
+            ).fetchall()
+            for r in srows:
+                if r["id"] in seen:
+                    continue
+                d = _item_out(r)
+                d["_in_window"] = False
+                supp.append(d)
+                seen.add(r["id"])
+                if len(supp) >= 40:
+                    break
+    return fresh + supp, pub_total
 
 
 def _digest_stats(items: list[dict], pub_total: int) -> dict:
+    fresh = [x for x in items if x.get("_in_window")]
+    supp = [x for x in items if not x.get("_in_window")]
     by_cat: dict[str, int] = {}
-    comps: set[str] = set()
+    comps_fresh: set[str] = set()
+    comps_all: set[str] = set()
     official = 0
     for it in items:
-        c = it.get("category") or "other"
-        by_cat[c] = by_cat.get(c, 0) + 1
-        comps.add(it.get("company_slug") or "other")
-        if it.get("is_official"):
-            official += 1
+        comps_all.add(it.get("company_slug") or "other")
+        if it.get("_in_window"):
+            c = it.get("category") or "other"
+            by_cat[c] = by_cat.get(c, 0) + 1
+            comps_fresh.add(it.get("company_slug") or "other")
+            if it.get("is_official"):
+                official += 1
     cats_sorted = sorted(by_cat.items(), key=lambda kv: -kv[1])
     return {
         "sampled": len(items),
-        "published_in_window": pub_total,
-        "companies": len(comps),
+        "published_in_window": int(pub_total),
+        "fresh_sampled": len(fresh),
+        "supplement_count": len(supp),
+        "companies": len(comps_fresh) if pub_total else len(comps_all),
+        "companies_all": len(comps_all),
         "official": official,
         "by_category": {k: v for k, v in cats_sorted},
     }
@@ -2007,92 +2033,108 @@ def _md_link(title: str, url: str) -> str:
     return t
 
 
+def _priority_key(it: dict) -> tuple:
+    prio = {"model": 0, "announcement": 1, "open_source": 2, "product": 3, "research": 4, "policy": 5, "business": 6, "other": 7}
+    return (0 if it.get("is_featured") else 1, prio.get(it.get("category"), 8), -float(it.get("published_ts") or 0))
+
+
+def _format_item_line(it: dict, *, show_date: bool = True) -> str:
+    cm = CATEGORY_LABELS.get(it.get("category") or "", "动态")
+    cname = (it.get("company_name") or comp_name_by_slug(it.get("company_slug") or "")).split(" · ")[-1]
+    ts_v = float(it.get("published_ts") or 0)
+    dt_s = datetime.fromtimestamp(ts_v, tz=LOCAL_TZ).strftime("%m-%d %H:%M" if show_date else "%H:%M") if ts_v else ""
+    summ = re.sub(r"\s+", " ", (it.get("summary") or "").strip())
+    ttl = it.get("title") or ""
+    if ttl and summ.startswith(ttl):
+        summ = summ[len(ttl):].strip("：: ")
+    summ = summ[:110].rstrip("；，。 ") + ("…" if len(summ) > 110 else "")
+    link = _md_link(ttl or "未命名", it.get("url") or "")
+    meta = " · ".join(x for x in (cname, cm, dt_s if show_date else "") if x)
+    body = f"- {link}（{meta}）" + (f"：{summ}" if summ and summ != ttl else "")
+    return body
+
+
+def _pick_top(items: list[dict], n: int) -> list[dict]:
+    out: list[dict] = []
+    seen: set[str] = set()
+    for it in sorted(items, key=_priority_key):
+        k = (it.get("title") or "")[:24]
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(it)
+        if len(out) >= n:
+            break
+    return out
+
+
 def build_rule_digest(items: list[dict], stats: dict, digest_date: str, win_start_iso: str,
                       win_end_iso: str, *, pub_total: int) -> str:
-    """零模型依赖的结构化中文简报（无 Key 或 LLM 失败时兜底）。"""
+    """零模型依赖的结构化中文简报（严格区分窗口内新发与近 7 天补充回顾）。"""
+    fresh = [x for x in items if x.get("_in_window")]
+    supp = [x for x in items if not x.get("_in_window")]
     by_cat = stats.get("by_category") or {}
-    n = int(stats.get("published_in_window") or pub_total or len(items))
-    comp_cnt = stats.get("companies") or 0
+    n = int(pub_total or 0)
     lines: list[str] = []
-    lines.append(f"统计窗口：`{win_start_iso[:16].replace('T', ' ')}` ～ `{win_end_iso[:16].replace('T', ' ')}`（北京时间）")
+    lines.append(f"统计窗口：`{win_start_iso[:16].replace('T', ' ')}` ～ `{win_end_iso[:16].replace('T', ' ')}`（北京时间，半开区间）")
     lines.append("")
     lines.append("## 一、今日速览")
     lines.append("")
-    if not items:
-        lines.append("本统计窗口内各官方监测源暂无新增发布或收录记录，可稍后手动同步或检查数据源连通性。")
-    else:
+    if n > 0:
         top_cat_txt = "、".join(f"{CATEGORY_LABELS.get(k, k)} {v} 条" for k, v in list(by_cat.items())[:4])
         lines.append(
-            f"过去 24 小时共追踪到 **{n}** 条窗口内新发布动态（样本汇总 {len(items)} 条），涉及 **{comp_cnt}** 家 AI 公司"
-            f"（官方来源 {stats.get('official', 0)} 条）。结构分布以 {top_cat_txt or '综合动态'} 为主。"
+            f"过去 24 小时各官方监测源共新发布 **{n}** 条动向，来自 **{stats.get('companies', 0)}** 家公司"
+            f"（官方来源 {stats.get('official', 0)} 条）。结构分布：{top_cat_txt or '综合动态'}。"
         )
-        top_comps: dict[str, int] = {}
-        for it in items:
-            nm = it.get("company_name") or it.get("company_slug") or ""
-            top_comps[nm] = top_comps.get(nm, 0) + 1
+    else:
+        lines.append("过去 24 小时各官方监测源暂无新发布公告或模型上线（节假日/周末静默期属正常现象）。以下为你整理近 7 天各公司重要动向回顾。")
+    top_comps: dict[str, int] = {}
+    for it in items:
+        nm = (it.get("company_name") or "").split(" · ")[-1]
+        top_comps[nm] = top_comps.get(nm, 0) + 1
+    if top_comps and supp:
         tc = sorted(top_comps.items(), key=lambda x: -x[1])[:6]
-        lines.append("- 活跃公司：" + "、".join(f"{k}（{v} 条）" for k, v in tc))
-        highlights = [it for it in items if it.get("category") == "model"][:4]
-        if highlights:
-            lines.append("- 重点模型信号：" + "、".join(h["title"][:28] for h in highlights))
+        lines.append("- 素材覆盖活跃公司：" + "、".join(f"{k}（{v} 条）" for k, v in tc))
 
-    # 精选优先级：焦点 > 模型发布 > 官方公告 > 开源 > 产品 > 其他
-    prio = {"model": 0, "announcement": 1, "open_source": 2, "product": 3, "research": 4, "policy": 5, "business": 6, "other": 7}
+    if fresh:
+        lines += ["", "## 二、今日头条（窗口内新发精选）", ""]
+        for it in _pick_top(fresh, 6):
+            lines.append(_format_item_line(it, show_date=True))
 
-    def score(it: dict) -> tuple:
-        return (0 if it.get("is_featured") else 1, prio.get(it.get("category"), 8), -float(it.get("published_ts") or 0))
-
-    def line_for(it: dict) -> str:
-        cm = CATEGORY_LABELS.get(it.get("category") or "", "动态")
-        cname = (it.get("company_name") or comp_name_by_slug(it.get("company_slug") or "")).split(" · ")[-1]
-        ts_v = float(it.get("published_ts") or 0)
-        dt_s = datetime.fromtimestamp(ts_v, tz=LOCAL_TZ).strftime("%m-%d %H:%M") if ts_v else ""
-        summ = re.sub(r"\s+", " ", (it.get("summary") or "").strip())
-        if summ.startswith(it.get("title") or "___"):
-            summ = summ[len(it.get("title") or ""):].strip("：: ")
-        summ = summ[:110].rstrip("；，。 ") + ("…" if len(summ) > 110 else "")
-        link = _md_link(it.get("title") or "未命名", it.get("url") or "")
-        body = f"- {link}（{cname} · {cm} · {dt_s}）" + (f"：{summ}" if summ and summ != it.get("title") else "")
-        return body
-
-    if items:
-        lines += ["", "## 二、今日头条（重点精选）", ""]
-        picked: list[dict] = []
-        seen_keys: set[str] = set()
-        for it in sorted(items, key=score):
-            k = (it.get("title") or "")[:24]
-            if k in seen_keys:
-                continue
-            seen_keys.add(k)
-            picked.append(it)
-            if len(picked) >= 6:
-                break
-        for it in picked:
-            lines.append(line_for(it))
-
-        anns = [it for it in items if it.get("category") == "announcement"]
+        anns = [it for it in fresh if it.get("category") == "announcement"]
         lines += ["", "## 三、官方公告与重要通知", ""]
         if anns:
             for it in anns[:6]:
-                lines.append(line_for(it))
+                lines.append(_format_item_line(it))
         else:
-            lines.append("本窗口内未监测到各公司新发布的重大官方公告或停服/调价通知。")
+            lines.append("本窗口内官方源无新公告发布。")
 
-        models = [it for it in items if it.get("category") in ("model", "open_source") and it not in picked]
+        picked_set = {id(x) for x in _pick_top(fresh, 6)}
+        models = [it for it in fresh if it.get("category") in ("model", "open_source") and id(it) not in picked_set]
         lines += ["", "## 四、模型发布与开源生态", ""]
         if models:
             for it in models[:10]:
-                lines.append(line_for(it))
-        elif not [it for it in items if it.get("category") in ("model", "open_source")]:
-            lines.append("窗口内暂无新增模型发布类条目。")
+                lines.append(_format_item_line(it))
         else:
-            lines.append("重点模型条目已在上文「今日头条」列出。")
+            has_m = [it for it in fresh if it.get("category") in ("model", "open_source")]
+            lines.append("相关模型/开源要点已在上方「今日头条」中列出。" if has_m else "窗口内暂无新增模型发布或开源条目。")
 
-        others = [it for it in items if it.get("category") in ("product", "research", "business", "policy") and it not in picked][:10]
+        others = [it for it in fresh if it.get("category") in ("product", "research", "business", "policy") and id(it) not in picked_set][:10]
         if others:
             lines += ["", "## 五、产品、研究与其他动态", ""]
             for it in others:
-                lines.append(line_for(it))
+                lines.append(_format_item_line(it))
+
+    if supp:
+        lines += ["", "## 六、近期重点回顾（近 7 天补充）" if fresh else "## 二、近期重点回顾（近 7 天精选）", ""]
+        lines.append(f"*窗口内新发仅 {n} 条，以下为窗口结束前 7 天内各公司值得关注的动态（括号内为实际发布时间），供衔接阅读：*")
+        lines.append("")
+        for it in _pick_top(supp, 14):
+            lines.append(_format_item_line(it, show_date=True))
+
+    if not items:
+        lines += ["", "本窗口及近 7 天内暂未检索到条目，可在登录后点击「同步数据源」或检查官方源连通性。"]
+
     lines += ["", "---", "> 本简报由 omni AI Pulse 内置汇总引擎自动生成，素材来自各公司官方 RSS、官方文档与官方社区。"]
     return "\n".join(lines)
 
@@ -2135,6 +2177,7 @@ def _build_llm_digest(items: list[dict], stats: dict, digest_date: str, win_star
         "要求：\n"
         "1. 只基于用户提供的素材写作，严禁编造素材中没有的产品参数、价格、发布日期或公司动作；信息不足时如实概括。\n"
         "2. 用精炼、有判断力的中文输出 Markdown，总长度控制在 900～1300 字，不要输出任何 HTML 标签。\n"
+        "2.1 严格区分素材标记：[窗口内新发] 才是过去 24 小时真正的新发布；[近7天补充回顾] 是几天前的旧闻，只能放在「模型与开源」或「产品与官方公告」中作为近期回顾补充（必须注明实际日期，如 12-29），绝不能写成今天刚发布。若窗口内新发为 0，需在「今日一句话」或「今日头条」中如实说明当前处于行业静默/假期空窗。\n"
         "3. 严格使用以下二级标题结构：\n"
         "## 今日一句话\n（80 字以内的一句话总评今日行业主线）\n"
         "## 今日头条\n（3～5 条最重要的模型发布或官方公告，每条格式：- **[标题](原文URL)**：一句话点评其意义）\n"
@@ -2349,6 +2392,32 @@ def run_digest_async(*, sync: bool = True, use_llm: bool | None = None, date_str
     return {"ok": True, "started": True}
 
 
+def tick_daily_scheduler(now_ts: float | None = None) -> str | None:
+    """定时器单次检查：到点且今日未自动执行则执行一次；返回触发的日期或 None。手动生成不影响此标记。"""
+    hhmm = daily_time_str()
+    now = float(now_ts) if now_ts is not None else time.time()
+    due_date = due_auto_digest(now, hhmm, _kv_get("last_auto_digest_date", ""))
+    if not due_date:
+        return None
+    with _SCHEDULER_LOCK:
+        if _kv_get("last_auto_digest_date", "") == due_date:
+            return None
+        _kv_set("last_auto_digest_date", due_date)
+    try:
+        print(f"[intel] 触发每日定时简报：{due_date}（计划 {hhmm}）", flush=True)
+        win_end = schedule_ts_for_date(due_date, hhmm)
+        rep = generate_digest(due_date, sync=True, triggered_by="schedule", window_end_ts=win_end)
+        print(
+            f"[intel] 定时简报已生成：{due_date} generator={rep.get('generator')} "
+            f"新发={rep.get('stats', {}).get('published_in_window')} 样本={len(rep.get('item_ids') or [])}",
+            flush=True,
+        )
+        return due_date
+    except Exception as e:  # noqa: BLE001
+        print(f"[intel] 定时简报生成失败: {type(e).__name__}: {e}", flush=True)
+        return None
+
+
 def start_daily_scheduler() -> bool:
     """启动每日定时简报守护线程（仅当 OMNI_INTEL_DAILY_ENABLED=1 时生效）。不受 collect 调度开关影响。"""
     if not daily_enabled():
@@ -2364,36 +2433,10 @@ def start_daily_scheduler() -> bool:
     def _loop() -> None:
         while True:
             try:
-                now = time.time()
-                last_auto = _kv_get("last_auto_digest_date", "")
-                due_date = due_auto_digest(now, hhmm, last_auto)
-                if due_date:
-                    # 先在锁内占位日期，防止同刻重复触发
-                    with _SCHEDULER_LOCK:
-                        cur_last = _kv_get("last_auto_digest_date", "")
-                        if cur_last != due_date:
-                            _kv_set("last_auto_digest_date", due_date)
-                            due_flag = True
-                        else:
-                            due_flag = False
-                    if due_flag:
-                        print(f"[intel] 触发每日定时简报：{due_date}（计划 {hhmm}）", flush=True)
-                        try:
-                            win_end = schedule_ts_for_date(due_date, hhmm)
-                            rep = generate_digest(
-                                due_date, sync=True, triggered_by="schedule", window_end_ts=win_end,
-                            )
-                            print(
-                                f"[intel] 定时简报已生成：{due_date} generator={rep.get('generator')} "
-                                f"样本={len(rep.get('item_ids') or [])}",
-                                flush=True,
-                            )
-                        except Exception as e:  # noqa: BLE001
-                            print(f"[intel] 定时简报生成失败: {type(e).__name__}: {e}", flush=True)
+                tick_daily_scheduler()
             except Exception as e:  # noqa: BLE001
                 print(f"[intel] 定时简报检查异常: {e}", flush=True)
             time.sleep(20)
 
     threading.Thread(target=_loop, daemon=True, name="intel-daily-digest").start()
     return True
-

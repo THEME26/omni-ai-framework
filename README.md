@@ -299,4 +299,4 @@ python tests/e2e_runner.py
   - 公开只读：`GET /api/intel/digest/latest`、`GET /api/intel/digests?limit=20&full=1`、`GET /api/intel/digests/<YYYY-MM-DD>`、`GET /api/intel/digest/status`（含下次运行时间、是否正在生成、最近生成结果）。
   - 会话 + CSRF：`POST /api/intel/digest/run`，body `{"sync": true, "use_llm": true, "wait": false, "date": ""}`（`wait: true` 同步执行）。
   - CLI：`python -m omni intel digest [--date YYYY-MM-DD] [--sync] [--rule] [--json]`。
-
+- **窗口外补充**：当窗口内新发不足 8 条（周末/节假日空窗）时，自动补充窗口结束前 7 天内的精选回顾并单独列在「近期重点回顾」小节（标注真实发布日期），绝不把旧闻写成今日新发。
