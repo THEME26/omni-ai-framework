@@ -257,6 +257,7 @@ def ensure_schema(seed: bool | None = None) -> None:
             need_seed_data = (conn.execute("SELECT COUNT(*) FROM intel_items").fetchone()[0] == 0)
         # 先标记完成（同线程 RLock 重入 upsert_items 内的 ensure_schema 会直接返回），其他线程在锁外等待种子导入结束
         _SCHEMA_DONE.add(p)
+        _ensure_digest_schema()
         if seed is None:
             seed = (os.environ.get("OMNI_INTEL_AUTO_SEED") or "1").strip().lower() not in ("0", "false", "off", "no")
         if need_seed_data and seed:
@@ -1780,4 +1781,619 @@ def delete_source(source_id: str) -> bool:
     with _db() as conn:
         cur = conn.execute("DELETE FROM intel_sources WHERE id=?", (source_id,))
         return cur.rowcount > 0
+
+
+# ---------------- 每日简报与定时调度 ----------------
+
+_DIGEST_DDL = """
+CREATE TABLE IF NOT EXISTS intel_digests(
+    digest_date TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    window_start TEXT NOT NULL,
+    window_end TEXT NOT NULL,
+    window_start_ts REAL NOT NULL,
+    window_end_ts REAL NOT NULL,
+    markdown TEXT NOT NULL,
+    generator TEXT NOT NULL DEFAULT 'rule',
+    status TEXT NOT NULL DEFAULT 'rule',
+    error TEXT NOT NULL DEFAULT '',
+    stats TEXT NOT NULL DEFAULT '{}',
+    item_ids TEXT NOT NULL DEFAULT '[]',
+    triggered_by TEXT NOT NULL DEFAULT 'schedule',
+    omni_task_id TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_intel_digests_updated ON intel_digests(updated_at DESC);
+CREATE TABLE IF NOT EXISTS intel_kv(
+    k TEXT PRIMARY KEY,
+    v TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+"""
+
+_DIGEST_SCHEMA_DONE: set[str] = set()
+_DIGEST_LOCK = threading.Lock()
+_SCHEDULER_LOCK = threading.Lock()
+_SCHEDULER_STARTED: dict[str, bool] = {}
+_DAILY_STATE: dict[str, Any] = {"running_job": False, "started_at": 0, "finished_at": 0,
+                                "last_date": "", "last_result": None, "last_error": ""}
+
+
+def _ensure_digest_schema() -> None:
+    p = str(db_path().resolve())
+    if p in _DIGEST_SCHEMA_DONE:
+        return
+    with _db() as conn:
+        conn.executescript(_DIGEST_DDL)
+    _DIGEST_SCHEMA_DONE.add(p)
+
+
+def _kv_get(key: str, default: str = "") -> str:
+    _ensure_digest_schema()
+    with _db() as conn:
+        r = conn.execute("SELECT v FROM intel_kv WHERE k=?", (key,)).fetchone()
+    return r["v"] if r else default
+
+
+def _kv_set(key: str, value: str) -> None:
+    _ensure_digest_schema()
+    with _db() as conn:
+        conn.execute(
+            "INSERT INTO intel_kv(k,v,updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=excluded.updated_at",
+            (key, value, time.time()),
+        )
+
+
+def daily_enabled() -> bool:
+    return (os.environ.get("OMNI_INTEL_DAILY_ENABLED") or "0").strip().lower() in ("1", "true", "on", "yes")
+
+
+def daily_time_str() -> str:
+    raw = (os.environ.get("OMNI_INTEL_DAILY_TIME") or "07:00").strip()
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", raw)
+    if not m:
+        return "07:00"
+    h, mm = int(m.group(1)), int(m.group(2))
+    if not (0 <= h <= 23 and 0 <= mm <= 59):
+        return "07:00"
+    return f"{h:02d}:{mm:02d}"
+
+
+def parse_hhmm(hhmm: str) -> tuple[int, int]:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", (hhmm or "").strip())
+    if not m:
+        return 7, 0
+    h, mm = int(m.group(1)), int(m.group(2))
+    if 0 <= h <= 23 and 0 <= mm <= 59:
+        return h, mm
+    return 7, 0
+
+
+def schedule_ts_for_date(date_str: str, hhmm: str | None = None) -> float:
+    h, mm = parse_hhmm(hhmm or daily_time_str())
+    dt = datetime.strptime(date_str, "%Y-%m-%d")
+    return datetime(dt.year, dt.month, dt.day, h, mm, tzinfo=LOCAL_TZ).timestamp()
+
+
+def due_auto_digest(now_ts: float, hhmm: str, last_auto_date: str) -> str | None:
+    """纯函数：若当前已过当天计划时刻且今天尚未自动执行过，返回应生成的日期（支持重启补跑）。"""
+    dt = datetime.fromtimestamp(now_ts, tz=LOCAL_TZ)
+    today = dt.strftime("%Y-%m-%d")
+    sched_ts = schedule_ts_for_date(today, hhmm)
+    if now_ts >= sched_ts and last_auto_date != today:
+        return today
+    return None
+
+
+def daily_status() -> dict:
+    hhmm = daily_time_str()
+    now = time.time()
+    today = datetime.fromtimestamp(now, tz=LOCAL_TZ).strftime("%Y-%m-%d")
+    sched_today = schedule_ts_for_date(today, hhmm)
+    next_ts = sched_today if now < sched_today else schedule_ts_for_date(
+        (datetime.fromtimestamp(now, tz=LOCAL_TZ) + timedelta(days=1)).strftime("%Y-%m-%d"), hhmm
+    )
+    return {
+        "ok": True,
+        "enabled": daily_enabled(),
+        "daily_time": hhmm,
+        "timezone": "UTC+8",
+        "next_run_at": next_ts,
+        "next_run_iso": datetime.fromtimestamp(next_ts, tz=LOCAL_TZ).isoformat(timespec="seconds"),
+        "last_auto_date": _kv_get("last_auto_digest_date", ""),
+        "generating": bool(_DAILY_STATE["running_job"]),
+        "job": {
+            "running": bool(_DAILY_STATE["running_job"]),
+            "started_at": _DAILY_STATE["started_at"],
+            "finished_at": _DAILY_STATE["finished_at"],
+            "last_date": _DAILY_STATE["last_date"],
+            "last_error": _DAILY_STATE["last_error"],
+            "result_summary": _DAILY_STATE["last_result"],
+        },
+    }
+
+
+def _digest_out(row: sqlite3.Row, with_markdown: bool = True) -> dict:
+    d = dict(row)
+    try:
+        d["stats"] = json.loads(d.get("stats") or "{}")
+    except Exception:  # noqa: BLE001
+        d["stats"] = {}
+    try:
+        d["item_ids"] = json.loads(d.get("item_ids") or "[]")
+    except Exception:  # noqa: BLE001
+        d["item_ids"] = []
+    if not with_markdown:
+        md = d.get("markdown") or ""
+        d["excerpt"] = re.sub(r"[#*`>\[\]()]", "", md)[:200].strip()
+        d.pop("markdown", None)
+    return d
+
+
+def list_digests(limit: int = 14, *, with_markdown: bool = True) -> list[dict]:
+    _ensure_digest_schema()
+    lim = max(1, min(100, int(limit or 14)))
+    with _db() as conn:
+        rows = conn.execute("SELECT * FROM intel_digests ORDER BY digest_date DESC LIMIT ?", (lim,)).fetchall()
+    return [_digest_out(r, with_markdown=with_markdown) for r in rows]
+
+
+def get_digest(date_str: str) -> dict | None:
+    _ensure_digest_schema()
+    with _db() as conn:
+        r = conn.execute("SELECT * FROM intel_digests WHERE digest_date=?", (date_str,)).fetchone()
+    return _digest_out(r) if r else None
+
+
+def get_latest_digest() -> dict | None:
+    items = list_digests(1)
+    return items[0] if items else None
+
+
+def collect_digest_items(start_ts: float, end_ts: float, *, limit: int = 120) -> tuple[list[dict], int]:
+    """窗口内新发布或新收录的条目（新发布优先，兼顾文档补录的较早日期条目）。"""
+    ensure_schema()
+    # 半开区间 [start_ts, end_ts)：严格相邻两天 7 点互不重叠，07:00 整点计入当天早报
+    hi = end_ts
+    with _db() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM intel_items
+            WHERE (published_ts >= ? AND published_ts < ?) OR (discovered_at >= ? AND discovered_at < ?)
+            ORDER BY CASE WHEN published_ts >= ? AND published_ts < ? THEN 0 ELSE 1 END,
+                     published_ts DESC, discovered_at DESC
+            LIMIT ?
+            """,
+            (start_ts, hi, start_ts, end_ts, start_ts, hi, max(1, min(300, int(limit)))),
+        ).fetchall()
+    out = [_item_out(r) for r in rows]
+    with _db() as conn:
+        pub_total = conn.execute(
+            "SELECT COUNT(*) FROM intel_items WHERE published_ts >= ? AND published_ts < ?",
+            (start_ts, hi),
+        ).fetchone()[0]
+    for it in out:
+        it["in_window_published"] = (start_ts <= float(it.get("published_ts") or 0) < end_ts)
+    return out, int(pub_total)
+
+
+def _digest_stats(items: list[dict], pub_total: int) -> dict:
+    by_cat: dict[str, int] = {}
+    comps: set[str] = set()
+    official = 0
+    for it in items:
+        c = it.get("category") or "other"
+        by_cat[c] = by_cat.get(c, 0) + 1
+        comps.add(it.get("company_slug") or "other")
+        if it.get("is_official"):
+            official += 1
+    cats_sorted = sorted(by_cat.items(), key=lambda kv: -kv[1])
+    return {
+        "sampled": len(items),
+        "published_in_window": pub_total,
+        "companies": len(comps),
+        "official": official,
+        "by_category": {k: v for k, v in cats_sorted},
+    }
+
+
+def _md_link(title: str, url: str) -> str:
+    t = (title or "").replace("[", "").replace("]", "").replace("\n", " ").strip()
+    u = (url or "").strip()
+    if u.startswith(("http://", "https://")) and ")" not in u:
+        return f"[{t}]({u})"
+    return t
+
+
+def build_rule_digest(items: list[dict], stats: dict, digest_date: str, win_start_iso: str,
+                      win_end_iso: str, *, pub_total: int) -> str:
+    """零模型依赖的结构化中文简报（无 Key 或 LLM 失败时兜底）。"""
+    by_cat = stats.get("by_category") or {}
+    n = int(stats.get("published_in_window") or pub_total or len(items))
+    comp_cnt = stats.get("companies") or 0
+    lines: list[str] = []
+    lines.append(f"统计窗口：`{win_start_iso[:16].replace('T', ' ')}` ～ `{win_end_iso[:16].replace('T', ' ')}`（北京时间）")
+    lines.append("")
+    lines.append("## 一、今日速览")
+    lines.append("")
+    if not items:
+        lines.append("本统计窗口内各官方监测源暂无新增发布或收录记录，可稍后手动同步或检查数据源连通性。")
+    else:
+        top_cat_txt = "、".join(f"{CATEGORY_LABELS.get(k, k)} {v} 条" for k, v in list(by_cat.items())[:4])
+        lines.append(
+            f"过去 24 小时共追踪到 **{n}** 条窗口内新发布动态（样本汇总 {len(items)} 条），涉及 **{comp_cnt}** 家 AI 公司"
+            f"（官方来源 {stats.get('official', 0)} 条）。结构分布以 {top_cat_txt or '综合动态'} 为主。"
+        )
+        top_comps: dict[str, int] = {}
+        for it in items:
+            nm = it.get("company_name") or it.get("company_slug") or ""
+            top_comps[nm] = top_comps.get(nm, 0) + 1
+        tc = sorted(top_comps.items(), key=lambda x: -x[1])[:6]
+        lines.append("- 活跃公司：" + "、".join(f"{k}（{v} 条）" for k, v in tc))
+        highlights = [it for it in items if it.get("category") == "model"][:4]
+        if highlights:
+            lines.append("- 重点模型信号：" + "、".join(h["title"][:28] for h in highlights))
+
+    # 精选优先级：焦点 > 模型发布 > 官方公告 > 开源 > 产品 > 其他
+    prio = {"model": 0, "announcement": 1, "open_source": 2, "product": 3, "research": 4, "policy": 5, "business": 6, "other": 7}
+
+    def score(it: dict) -> tuple:
+        return (0 if it.get("is_featured") else 1, prio.get(it.get("category"), 8), -float(it.get("published_ts") or 0))
+
+    def line_for(it: dict) -> str:
+        cm = CATEGORY_LABELS.get(it.get("category") or "", "动态")
+        cname = (it.get("company_name") or comp_name_by_slug(it.get("company_slug") or "")).split(" · ")[-1]
+        ts_v = float(it.get("published_ts") or 0)
+        dt_s = datetime.fromtimestamp(ts_v, tz=LOCAL_TZ).strftime("%m-%d %H:%M") if ts_v else ""
+        summ = re.sub(r"\s+", " ", (it.get("summary") or "").strip())
+        if summ.startswith(it.get("title") or "___"):
+            summ = summ[len(it.get("title") or ""):].strip("：: ")
+        summ = summ[:110].rstrip("；，。 ") + ("…" if len(summ) > 110 else "")
+        link = _md_link(it.get("title") or "未命名", it.get("url") or "")
+        body = f"- {link}（{cname} · {cm} · {dt_s}）" + (f"：{summ}" if summ and summ != it.get("title") else "")
+        return body
+
+    if items:
+        lines += ["", "## 二、今日头条（重点精选）", ""]
+        picked: list[dict] = []
+        seen_keys: set[str] = set()
+        for it in sorted(items, key=score):
+            k = (it.get("title") or "")[:24]
+            if k in seen_keys:
+                continue
+            seen_keys.add(k)
+            picked.append(it)
+            if len(picked) >= 6:
+                break
+        for it in picked:
+            lines.append(line_for(it))
+
+        anns = [it for it in items if it.get("category") == "announcement"]
+        lines += ["", "## 三、官方公告与重要通知", ""]
+        if anns:
+            for it in anns[:6]:
+                lines.append(line_for(it))
+        else:
+            lines.append("本窗口内未监测到各公司新发布的重大官方公告或停服/调价通知。")
+
+        models = [it for it in items if it.get("category") in ("model", "open_source") and it not in picked]
+        lines += ["", "## 四、模型发布与开源生态", ""]
+        if models:
+            for it in models[:10]:
+                lines.append(line_for(it))
+        elif not [it for it in items if it.get("category") in ("model", "open_source")]:
+            lines.append("窗口内暂无新增模型发布类条目。")
+        else:
+            lines.append("重点模型条目已在上文「今日头条」列出。")
+
+        others = [it for it in items if it.get("category") in ("product", "research", "business", "policy") and it not in picked][:10]
+        if others:
+            lines += ["", "## 五、产品、研究与其他动态", ""]
+            for it in others:
+                lines.append(line_for(it))
+    lines += ["", "---", "> 本简报由 omni AI Pulse 内置汇总引擎自动生成，素材来自各公司官方 RSS、官方文档与官方社区。"]
+    return "\n".join(lines)
+
+
+def comp_name_by_slug(slug: str) -> str:
+    c = _company_map().get(slug)
+    return (c.get("name_zh") or c.get("name")) if c else slug
+
+
+def _candidate_user_ids() -> list[int | None]:
+    env_uid = (os.environ.get("OMNI_INTEL_LLM_USER_ID") or "").strip()
+    if env_uid.isdigit():
+        return [int(env_uid)]
+    ids: list[int] = []
+    try:
+        from omni import store
+        with store._db() as conn:
+            rows = conn.execute("SELECT id FROM users ORDER BY COALESCE(is_admin,0) DESC, id ASC").fetchall()
+            ids = [int(r["id"]) for r in rows]
+    except Exception:  # noqa: BLE001
+        ids = []
+    out: list[int | None] = list(ids)
+    out.append(None)  # 最后回退到 api_key_env / api_key_file
+    return out
+
+
+def _build_llm_digest(items: list[dict], stats: dict, digest_date: str, win_start_iso: str, win_end_iso: str) -> tuple[str, str]:
+    from omni import providers
+    mat_lines: list[str] = []
+    for i, it in enumerate(items[:70], 1):
+        summ = re.sub(r"\s+", " ", (it.get("summary") or "").strip())[:180]
+        mat_lines.append(
+            f"{i}. [{it.get('company_name')}] ({CATEGORY_LABELS.get(it.get('category') or '', it.get('category'))}) "
+            f"{(it.get('published_at') or '')[:16].replace('T', ' ')} | {it.get('title')} | {it.get('url') or '无链接'}"
+            + (f" | 摘要：{summ}" if summ else "")
+        )
+    win_txt = f"{win_start_iso[:16].replace('T', ' ')} 至 {win_end_iso[:16].replace('T', ' ')}"
+    system_prompt = (
+        "你是 omni 的首席 AI 行业分析师，负责每天早 7 点为团队撰写《AI 公司动向与公告早报》。\n"
+        "要求：\n"
+        "1. 只基于用户提供的素材写作，严禁编造素材中没有的产品参数、价格、发布日期或公司动作；信息不足时如实概括。\n"
+        "2. 用精炼、有判断力的中文输出 Markdown，总长度控制在 900～1300 字，不要输出任何 HTML 标签。\n"
+        "3. 严格使用以下二级标题结构：\n"
+        "## 今日一句话\n（80 字以内的一句话总评今日行业主线）\n"
+        "## 今日头条\n（3～5 条最重要的模型发布或官方公告，每条格式：- **[标题](原文URL)**：一句话点评其意义）\n"
+        "## 模型与开源\n（要点列表，每条带关键能力与链接）\n"
+        "## 产品与官方公告\n（产品动态、平台变更、公告与监管要点，无重要公告时写明即可）\n"
+        "## 趋势观察\n（2～3 句话，从今天的动向中提炼行业信号）\n"
+        "4. 链接必须逐字使用素材中给出的 URL（形如 [标题](https://...)），不要自己拼造新链接；没有链接的条目不要硬加链接。"
+    )
+    user_prompt = (
+        f"简报日期：{digest_date}（北京时间早报）\n统计窗口：{win_txt}（过去约 24 小时）\n"
+        f"素材统计：窗口内新发布 {stats.get('published_in_window')} 条，汇总样本 {len(items)} 条，覆盖 {stats.get('companies')} 家公司。\n"
+        f"以下是本窗口内的候选素材（共 {min(len(items), 70)} 条）：\n" + "\n".join(mat_lines)
+    )
+    messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
+    last_err: Exception | None = None
+    override_model = (os.environ.get("OMNI_INTEL_LLM_MODEL") or "").strip()
+    for uid in _candidate_user_ids():
+        try:
+            reg = cfg.load_registry(user_id=uid)
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            continue
+        pref_tier = (os.environ.get("OMNI_INTEL_LLM_TIER") or "weak").strip()
+        cand_tiers = [pref_tier] + [t for t in reg.tiers.keys() if t != pref_tier]
+        for tname in cand_tiers:
+            if tname not in reg.tiers:
+                continue
+            spec = reg.tiers[tname]
+            if not cfg.provider_key_available(reg, spec.provider, uid):
+                continue
+            reg_local = cfg.load_registry(user_id=uid)
+            if override_model:
+                import copy
+                sp = copy.copy(reg_local.tiers[tname])
+                sp.model = override_model
+                reg_local.tiers[tname] = sp
+            try:
+                res = providers.chat(
+                    reg_local, tname, messages, temperature=0.3, max_tokens=2400,
+                    enable_thinking=False, timeout=90.0, retries=1,
+                )
+                txt = (res.text or "").strip()
+                if len(txt) >= 120:
+                    return txt, f"llm:{res.model or spec.ref}"
+                last_err = providers.ProviderError("模型返回内容过短")
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                continue
+    if last_err is not None:
+        raise last_err
+    raise RuntimeError("NO_LLM_KEY")
+
+
+def _sync_digest_to_omni(digest_date: str, title: str, full_md: str, existing_task_id: str = "") -> str:
+    """把简报作为已完成任务 + Markdown 产物写进 omni 主库（用户可在 /omni 任务列表查看）。"""
+    if (os.environ.get("OMNI_INTEL_MIRROR_OMNI_TASK") or "1").strip().lower() in ("0", "false", "off"):
+        return existing_task_id or ""
+    from omni import store
+    store.init_db()
+    uid_row = None
+    try:
+        uids = _candidate_user_ids()
+        uid = next((u for u in uids if u is not None), 0) or 0
+    except Exception:  # noqa: BLE001
+        uid = 0
+    task_id = existing_task_id or f"digest_{digest_date.replace('-', '')}_{uuid.uuid4().hex[:6]}"
+    try:
+        exist = store.get_task(task_id)
+    except Exception:  # noqa: BLE001
+        exist = None
+    if not exist:
+        store.create_task(
+            task_id, requirement=f"[每日简报] {title}", fingerprint=f"intel-digest-{digest_date}",
+            dial="weak", budget_tokens=0, dispatch="rule", pattern="intel_daily_digest", agents=1, user_id=uid,
+        )
+    aid = store.put_asset(
+        full_md, type="text", source="intel_daily_digest", state="已生成", task_id=task_id,
+        meta={"title": title, "filename": f"AI-Digest-{digest_date}.md", "media_type": "text/markdown"}, user_id=uid,
+    )
+    store.finish_task(task_id, status="done", rounds=1, best_score=None, artifact_asset=aid)
+    return task_id
+
+
+def generate_digest(
+    date_str: str = "",
+    *,
+    sync: bool = False,
+    triggered_by: str = "manual",
+    use_llm: bool | None = None,
+    window_end_ts: float | None = None,
+) -> dict:
+    """生成（或覆盖更新）某日简报。定时模式窗口精确为当日 07:00 往前 24 小时。"""
+    if not _DIGEST_LOCK.acquire(blocking=False):
+        raise IntelError("简报生成任务正在运行中，请稍候")
+    _DAILY_STATE["running_job"] = True
+    _DAILY_STATE["started_at"] = time.time()
+    _DAILY_STATE["last_error"] = ""
+    _DAILY_STATE["last_date"] = date_str or datetime.now(tz=LOCAL_TZ).strftime("%Y-%m-%d")
+    try:
+        today_now = datetime.now(tz=LOCAL_TZ).strftime("%Y-%m-%d")
+        dstr = (date_str or today_now).strip()
+        try:
+            datetime.strptime(dstr, "%Y-%m-%d")
+        except ValueError:
+            raise IntelError(f"日期格式须为 YYYY-MM-DD: {dstr}")
+
+        hours = 24.0
+        env_h = (os.environ.get("OMNI_INTEL_DIGEST_HOURS") or "").strip()
+        if env_h:
+            try:
+                hours = max(1.0, min(168.0, float(env_h)))
+            except ValueError:
+                hours = 24.0
+
+        end_ts = float(window_end_ts) if window_end_ts else (
+            schedule_ts_for_date(dstr) if (dstr != today_now or triggered_by == "schedule") else time.time()
+        )
+        start_ts = end_ts - hours * 3600
+        win_start_iso = datetime.fromtimestamp(start_ts, tz=LOCAL_TZ).isoformat(timespec="seconds")
+        win_end_iso = datetime.fromtimestamp(end_ts, tz=LOCAL_TZ).isoformat(timespec="seconds")
+        title = f"{dstr} AI 公司动向与公告简报"
+
+        if sync:
+            try:
+                sync_sources(timeout=20)
+            except Exception as e:  # noqa: BLE001
+                print(f"[intel] 简报前置同步部分失败（继续用已有数据生成）: {e}", flush=True)
+
+        items, pub_total = collect_digest_items(start_ts, end_ts)
+        stats = _digest_stats(items, int(pub_total))
+
+        generator = "rule"
+        status = "rule"
+        err_msg = ""
+        md_body = ""
+        want_llm = use_llm if use_llm is not None else True
+        if want_llm and items:
+            try:
+                md_body, generator = _build_llm_digest(items, stats, dstr, win_start_iso, win_end_iso)
+                status = "ok"
+            except Exception as e:  # noqa: BLE001
+                msg = str(e)
+                err_msg = "" if msg == "NO_LLM_KEY" else f"{type(e).__name__}: {msg[:240]}"
+                status = "fallback" if err_msg else "rule"
+        if not md_body:
+            md_body = build_rule_digest(items, stats, dstr, win_start_iso, win_end_iso, pub_total=int(pub_total))
+            generator = generator if generator.startswith("llm:") else "rule"
+
+        header = f"# {title}\n\n"
+        footer = (
+            f"\n\n*窗口时间：{win_start_iso[:16].replace('T', ' ')} ～ {win_end_iso[:16].replace('T', ' ')}（UTC+8） · "
+            f"生成于 {datetime.now(tz=LOCAL_TZ).strftime('%Y-%m-%d %H:%M')}*"
+        )
+        full_md = header + md_body + footer
+
+        now = time.time()
+        prev = get_digest(dstr)
+        omni_task_id = prev.get("omni_task_id") if prev else ""
+        try:
+            omni_task_id = _sync_digest_to_omni(dstr, title, full_md, omni_task_id or "")
+        except Exception as e:  # noqa: BLE001
+            print(f"[intel] 简报写入 omni 任务列表失败（不影响门户展示）: {e}", flush=True)
+
+        _ensure_digest_schema()
+        with _db() as conn:
+            conn.execute(
+                "INSERT INTO intel_digests(digest_date,title,window_start,window_end,window_start_ts,window_end_ts,"
+                "markdown,generator,status,error,stats,item_ids,triggered_by,omni_task_id,created_at,updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(digest_date) DO UPDATE SET title=excluded.title, window_start=excluded.window_start,"
+                " window_end=excluded.window_end, window_start_ts=excluded.window_start_ts,"
+                " window_end_ts=excluded.window_end_ts, markdown=excluded.markdown, generator=excluded.generator,"
+                " status=excluded.status, error=excluded.error, stats=excluded.stats, item_ids=excluded.item_ids,"
+                " triggered_by=excluded.triggered_by, omni_task_id=excluded.omni_task_id, updated_at=excluded.updated_at",
+                (dstr, title, win_start_iso, win_end_iso, start_ts, end_ts, full_md, generator, status, err_msg,
+                 json.dumps(stats, ensure_ascii=False), json.dumps([x["id"] for x in items], ensure_ascii=False),
+                 triggered_by[:24], omni_task_id or "", prev.get("created_at") if prev else now, now),
+            )
+        out = get_digest(dstr) or {}
+        _DAILY_STATE["last_result"] = {"date": dstr, "generator": generator, "status": status,
+                                       "items": len(items), "ok": True}
+        return out
+    except Exception as e:  # noqa: BLE001
+        _DAILY_STATE["last_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+        raise
+    finally:
+        _DAILY_STATE["running_job"] = False
+        _DAILY_STATE["finished_at"] = time.time()
+        _DAILY_STATE["last_date"] = date_str or datetime.now(tz=LOCAL_TZ).strftime("%Y-%m-%d")
+        _DIGEST_LOCK.release()
+
+
+def run_digest_async(*, sync: bool = True, use_llm: bool | None = None, date_str: str = "") -> dict:
+    if _DAILY_STATE["running_job"]:
+        return {"ok": True, "started": False, "busy": True}
+
+    _DAILY_STATE["running_job"] = True
+    _DAILY_STATE["started_at"] = time.time()
+    _DAILY_STATE["last_error"] = ""
+
+    def _job() -> None:
+        try:
+            generate_digest(date_str, sync=sync, triggered_by="api", use_llm=use_llm)
+        except Exception as e:  # noqa: BLE001
+            _DAILY_STATE["last_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+            print(f"[intel] 手动生成简报异常: {e}", flush=True)
+        finally:
+            _DAILY_STATE["running_job"] = False
+            _DAILY_STATE["finished_at"] = time.time()
+
+    threading.Thread(target=_job, daemon=True).start()
+    return {"ok": True, "started": True}
+
+
+def start_daily_scheduler() -> bool:
+    """启动每日定时简报守护线程（仅当 OMNI_INTEL_DAILY_ENABLED=1 时生效）。不受 collect 调度开关影响。"""
+    if not daily_enabled():
+        return False
+    key = str(db_path().resolve())
+    with _SCHEDULER_LOCK:
+        if _SCHEDULER_STARTED.get(key):
+            return True
+        _SCHEDULER_STARTED[key] = True
+    hhmm = daily_time_str()
+    print(f"[intel] 每日简报定时任务已启用：每天 {hhmm}（北京时间 UTC+8）同步官方源并生成简报", flush=True)
+
+    def _loop() -> None:
+        while True:
+            try:
+                now = time.time()
+                last_auto = _kv_get("last_auto_digest_date", "")
+                due_date = due_auto_digest(now, hhmm, last_auto)
+                if due_date:
+                    # 先在锁内占位日期，防止同刻重复触发
+                    with _SCHEDULER_LOCK:
+                        cur_last = _kv_get("last_auto_digest_date", "")
+                        if cur_last != due_date:
+                            _kv_set("last_auto_digest_date", due_date)
+                            due_flag = True
+                        else:
+                            due_flag = False
+                    if due_flag:
+                        print(f"[intel] 触发每日定时简报：{due_date}（计划 {hhmm}）", flush=True)
+                        try:
+                            win_end = schedule_ts_for_date(due_date, hhmm)
+                            rep = generate_digest(
+                                due_date, sync=True, triggered_by="schedule", window_end_ts=win_end,
+                            )
+                            print(
+                                f"[intel] 定时简报已生成：{due_date} generator={rep.get('generator')} "
+                                f"样本={len(rep.get('item_ids') or [])}",
+                                flush=True,
+                            )
+                        except Exception as e:  # noqa: BLE001
+                            print(f"[intel] 定时简报生成失败: {type(e).__name__}: {e}", flush=True)
+            except Exception as e:  # noqa: BLE001
+                print(f"[intel] 定时简报检查异常: {e}", flush=True)
+            time.sleep(20)
+
+    threading.Thread(target=_loop, daemon=True, name="intel-daily-digest").start()
+    return True
 

@@ -1109,6 +1109,16 @@ def cmd_collect(args) -> int:
                     f"dataset={col['spec']['dataset']}  urls={len(col['spec']['urls'])}"
                 )
             return 0
+        if sub == "digest":
+            d = intel.generate_digest(
+                args.date or "", sync=args.sync, triggered_by="cli",
+                use_llm=False if args.rule else None,
+            )
+            if args.json:
+                print(json.dumps(d, ensure_ascii=False, indent=2))
+            else:
+                print(d["markdown"])
+            return 0
         if sub == "list":
             cols = collect.list_collectors(_owner_arg(args))
             if args.json:
@@ -1341,6 +1351,16 @@ def cmd_token(args) -> int:
                 print(f"令牌 {tok['id']}  {tok['name']}  scopes={','.join(tok['scopes'])}")
                 print(f"明文（仅显示一次）: {tok['token']}")
             return 0
+        if sub == "digest":
+            d = intel.generate_digest(
+                args.date or "", sync=args.sync, triggered_by="cli",
+                use_llm=False if args.rule else None,
+            )
+            if args.json:
+                print(json.dumps(d, ensure_ascii=False, indent=2))
+            else:
+                print(d["markdown"])
+            return 0
         if sub == "list":
             print(json.dumps(tokens.list_tokens(_owner_arg(args)), ensure_ascii=False, indent=2))
             return 0
@@ -1385,6 +1405,16 @@ def cmd_intel(args) -> int:
             payload = json.loads(raw)
             rep = intel.ingest_payload(payload, default_company=args.company or "", default_source=args.source or "")
             print(json.dumps({k: rep[k] for k in ("ok", "received", "inserted", "updated", "duplicates", "rejected")}, ensure_ascii=False))
+            return 0
+        if sub == "digest":
+            d = intel.generate_digest(
+                args.date or "", sync=args.sync, triggered_by="cli",
+                use_llm=False if args.rule else None,
+            )
+            if args.json:
+                print(json.dumps(d, ensure_ascii=False, indent=2))
+            else:
+                print(d["markdown"])
             return 0
         if sub == "list":
             res = intel.list_items(company=args.company or "", category=args.category or "", q=args.q or "",
@@ -1900,6 +1930,12 @@ def main(argv: list[str] | None = None) -> int:
     ii.add_argument("--company", default="")
     ii.add_argument("--source", default="")
     ii.set_defaults(fn=cmd_intel)
+    idg = isub.add_parser("digest", help="生成每日 AI 简报（写入门户与 omni 任务列表）")
+    idg.add_argument("--date", default="", help="简报日期 YYYY-MM-DD，缺省今天（窗口为最近 24 小时）")
+    idg.add_argument("--sync", action="store_true", help="生成前先手动同步启用的数据源")
+    idg.add_argument("--rule", action="store_true", help="强制使用内置汇总引擎，不调用大模型")
+    idg.add_argument("--json", action="store_true")
+    idg.set_defaults(fn=cmd_intel)
     il = isub.add_parser("list", help="列出情报")
     il.add_argument("--company", default="")
     il.add_argument("--category", default="")

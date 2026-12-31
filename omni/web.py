@@ -388,6 +388,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._page("index.html")
         if path == "/api/intel/overview":
             return self._json(200, intel.overview())
+        if path == "/api/intel/digest/latest":
+            return self._json(200, {"ok": True, "digest": intel.get_latest_digest(), "status": intel.daily_status()})
+        if path == "/api/intel/digests":
+            qd = path_query(self.path)
+            lim = _opt_int((qd.get("limit") or ["14"])[0]) or 14
+            full = (qd.get("full") or ["1"])[0] not in ("0", "false")
+            return self._json(200, {"ok": True, "digests": intel.list_digests(lim, with_markdown=full),
+                                    "status": intel.daily_status()})
+        if path == "/api/intel/digest/status":
+            return self._json(200, intel.daily_status())
+        if path.startswith("/api/intel/digests/"):
+            d = intel.get_digest(path.rsplit("/", 1)[1])
+            if d is None:
+                return self._json(404, {"error": "not found"})
+            return self._json(200, {"ok": True, "digest": d})
         if path == "/api/intel/companies":
             return self._json(200, {"ok": True, "companies": intel.list_companies_stats(), "categories": intel.CATEGORIES})
         if path == "/api/intel/items":
@@ -1163,6 +1178,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, intel.ingest_payload(body))
             except intel.IntelError as e:
                 return self._json(400, {"error": str(e)})
+        if path == "/api/intel/digest/run":
+            date_str = str(body.get("date") or "").strip()
+            sync_flag = bool(body.get("sync", True))
+            use_llm = body.get("use_llm") if isinstance(body.get("use_llm"), bool) else None
+            if body.get("wait"):
+                try:
+                    d = intel.generate_digest(date_str, sync=sync_flag, triggered_by="api", use_llm=use_llm)
+                    return self._json(200, {"ok": True, "digest": d})
+                except intel.IntelError as e:
+                    return self._json(409 if "正在运行" in str(e) else 400, {"error": str(e)})
+            return self._json(200, intel.run_digest_async(sync=sync_flag, use_llm=use_llm, date_str=date_str))
         if path == "/api/intel/sync":
             ids = body.get("source_ids") if isinstance(body.get("source_ids"), list) else None
             if ids or body.get("wait"):
@@ -1547,6 +1573,7 @@ class _Server(ThreadingHTTPServer):
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     store.init_db()
     intel.ensure_schema()
+    intel.start_daily_scheduler()
     if collect.scheduler_enabled():
         collect.start_scheduler_thread()
     httpd = _Server((host, port), Handler)

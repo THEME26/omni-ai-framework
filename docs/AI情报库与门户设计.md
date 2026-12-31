@@ -88,3 +88,12 @@ curl -X POST https://<host>/api/intel/ingest \
    omni intel ingest records.json --company openai
    omni intel list --company deepseek --limit 10
    ```
+
+## 每日简报（每日 07:00 定时采集 + 生成）
+
+1. **数据表**（位于 `intel.db`）：
+   - `intel_digests`：以 `digest_date`（`YYYY-MM-DD`）为主键，存标题、时间窗口（ISO 与 epoch）、Markdown 正文、`generator`（`rule` 或 `llm:<model>`）、`status`（`ok`/`rule`/`fallback`）、`error`、`stats`（窗口内新发布条数、样本数、覆盖公司数、分类分布）、`item_ids`、`triggered_by`、`omni_task_id`、创建与更新时间。
+   - `intel_kv`：记录 `last_auto_digest_date` 实现定时去重与停机补跑。
+2. **定时线程**：`web.serve()` 启动时调用 `intel.start_daily_scheduler()`（仅当 `OMNI_INTEL_DAILY_ENABLED=1`）。守护线程每 20 秒检查一次：当前北京时间已过 `OMNI_INTEL_DAILY_TIME`（默认 `07:00`）且 `last_auto_digest_date != today` 时，原子占位后执行「同步所有启用的官方源（容忍个别源失败）→ 生成当日报」。
+3. **LLM 与兜底**：`_build_llm_digest` 遍历候选用户调用 `cfg.load_registry(user_id=uid)` + `cfg.provider_key_available` 找到首个有 Key 的 tier（默认 `weak`），调用 `providers.chat(..., enable_thinking=False, temperature=0.3)`；失败或缺 Key 走 `build_rule_digest`（速览统计 + 今日头条精选 + 官方公告 + 模型与开源 + 公司产品动态，全部带真实链接）。
+4. **omni 工作台同步**：`_sync_digest_to_omni` 通过 `store.create_task` / `store.put_asset(state="已生成")` / `store.finish_task(status="done", artifact_asset=...)` 写入一条已完成的简报任务，复用同日 `omni_task_id`，不会在工作台留下 `running` 僵尸任务。

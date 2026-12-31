@@ -285,3 +285,18 @@ python tests/e2e_runner.py
 | `tests/` | 单元测试与离线回归用例 |
 | `tools/` | 媒体合成与组件注册脚本 |
 | `docs/` | 项目理解与选型记录；[`画布与模板库设计.md`](docs/画布与模板库设计.md) 为画布设计稿；[`采集与分发设计.md`](docs/采集与分发设计.md) 为采集、分发与集群化设计稿 |
+
+### 每日 07:00 简报（AI Daily Digest）
+
+- **开关独立**：设置 `.env` 中 `OMNI_INTEL_DAILY_ENABLED=1`（默认 `0`）、`OMNI_INTEL_DAILY_TIME=07:00`（北京时间 UTC+8）。它与 `OMNI_SCHEDULER` 完全独立——情报门户可以保持 `OMNI_SCHEDULER=off`（不启用通用采集任务调度器），只启用每天一次的官方源同步 + 简报生成。
+- **时间窗口**：每天 `07:00` 生成「当日报」，统计窗口严格取半开区间 `[前一日 07:00, 当日 07:00)`（07:00:00 整点发布的条目计入下一期，相邻两天不重复不遗漏），同时兼顾窗口内新收录的条目并在排序上优先窗口内新发布内容。
+- **生成策略**：自动查找有可用 API Key 的 omni 用户（或 `OMNI_INTEL_LLM_USER_ID` 指定用户、`OMNI_INTEL_LLM_TIER` 指定档位默认 `weak`、可用 `OMNI_INTEL_LLM_MODEL` 覆盖模型），调用 `providers.chat` 撰写中文综述（今日一句话 / 今日头条 / 模型与开源 / 产品与官方公告 / 趋势观察，严格使用素材真实链接）；无 Key 或模型报错时自动降级为内置汇总引擎，确保简报不断更。
+- **双端展示**：
+  - 公开门户 `/` 顶部「每日 AI 简报」卡片展示最新一期，支持安全 Markdown 渲染、展开/收起与最近 20 期历史下拉切换；已登录访客还可点击「立即生成简报」（自动同步官方源并生成）。
+  - 同时作为 `status="done"` 的已完成任务写入 omni 主库任务列表并挂载 Markdown 产物（`put_asset`，状态 `已生成`），在 `/omni` 工作台任务列表可直接查看（可用 `OMNI_INTEL_MIRROR_OMNI_TASK=0` 关闭）。
+- **重启防重与补跑**：`intel.db` 的 `intel_kv` 记录 `last_auto_digest_date`；若服务重启时今天已过计划时间且今天尚未自动执行，会自动补跑一次；手动/CLI/API 生成不修改该标记，不会挤掉当天 07:00 的正式定时运行。
+- **接口与 CLI**：
+  - 公开只读：`GET /api/intel/digest/latest`、`GET /api/intel/digests?limit=20&full=1`、`GET /api/intel/digests/<YYYY-MM-DD>`、`GET /api/intel/digest/status`（含下次运行时间、是否正在生成、最近生成结果）。
+  - 会话 + CSRF：`POST /api/intel/digest/run`，body `{"sync": true, "use_llm": true, "wait": false, "date": ""}`（`wait: true` 同步执行）。
+  - CLI：`python -m omni intel digest [--date YYYY-MM-DD] [--sync] [--rule] [--json]`。
+

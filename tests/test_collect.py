@@ -584,7 +584,8 @@ class TestCollectWeb(Base):
             runs = self.j(raw)["runs"]
             if runs:
                 run = runs[0]
-                break
+                if run.get("status") == "waiting_browser":
+                    break
             time.sleep(0.05)
         self.assertIsNotNone(run)
         self.assertEqual(run["status"], "waiting_browser")

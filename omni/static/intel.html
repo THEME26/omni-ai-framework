@@ -138,6 +138,33 @@ select.sel{height:38px;border:1px solid var(--line2);border-radius:10px;backgrou
 .feed-grid.list-view .card-summary{-webkit-line-clamp:2}
 @media (max-width:760px){.feed-grid{grid-template-columns:1fr}.feed-grid.list-view .card{flex-direction:column;gap:0}.hero-stats{grid-template-columns:repeat(2,1fr);min-width:0;width:100%}.brand small{display:none}.wrap{padding:0 14px}.toolbar{position:static}}
 
+/* 每日简报 */
+.digest-card{background:var(--surface);border:1px solid color-mix(in srgb,var(--accent) 25%,var(--line));border-radius:16px;box-shadow:var(--shadow);margin-bottom:20px;overflow:hidden;position:relative}
+.digest-card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,#0f766e,#14b8a6,#3b82f6)}
+.digest-head{padding:16px 20px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.digest-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:16px;font-weight:800}
+.digest-title .d-date{font-size:13px;color:var(--accent);background:var(--accent-soft);padding:2px 9px;border-radius:999px;font-weight:700}
+.digest-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.digest-controls select{height:30px;border:1px solid var(--line2);border-radius:8px;background:var(--surface);font-size:12px;padding:0 8px}
+.digest-meta{padding:0 20px 10px;font-size:12px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.digest-stats{display:flex;gap:7px;flex-wrap:wrap;padding:0 20px 12px}
+.digest-stats span{font-size:11.5px;background:var(--surface2);border:1px solid var(--line);color:var(--ink2);padding:2px 9px;border-radius:7px}
+.digest-body-wrap{position:relative;padding:0 22px 14px}
+.digest-body{overflow:hidden;transition:max-height .25s ease}
+.digest-body.collapsed{max-height:340px}
+.digest-fade{position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(to bottom,transparent,var(--surface));pointer-events:none}
+.digest-foot{display:flex;justify-content:space-between;align-items:center;padding:0 20px 14px;font-size:12px;color:var(--muted);flex-wrap:wrap;gap:8px}
+.digest-body h4{margin:14px 0 8px;font-size:15px;color:var(--ink);font-weight:700;border-left:3px solid var(--accent);padding-left:9px}
+.digest-body h4:first-child{margin-top:2px}
+.digest-body h5{margin:10px 0 5px;font-size:13.5px;color:var(--ink2)}
+.digest-body p{margin:6px 0;line-height:1.75;color:var(--ink2);font-size:13.5px}
+.digest-body ul{margin:6px 0 10px;padding-left:20px}
+.digest-body li{margin:5px 0;line-height:1.7;color:var(--ink2);font-size:13.5px}
+.digest-body a{color:var(--accent);text-decoration:none;font-weight:600}
+.digest-body a:hover{text-decoration:underline}
+.digest-body blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--line2);color:var(--muted);background:var(--surface2);border-radius:0 6px 6px 0;font-size:12px}
+.digest-body code{background:var(--surface2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+
 /* 侧栏 */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 17px;margin-bottom:16px;box-shadow:var(--shadow)}
 .panel h3{margin:0 0 12px;font-size:13.5px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
@@ -269,6 +296,31 @@ select.sel{height:38px;border:1px solid var(--line2);border-radius:10px;backgrou
   <div id="companyStrip" class="company-strip" aria-label="按公司筛选"></div>
   <div class="layout">
     <div>
+      <section class="digest-card" id="digestSection" aria-label="每日 AI 简报">
+        <div class="digest-head">
+          <div class="digest-title">
+            <span>📋 每日 AI 简报</span>
+            <span class="d-date" id="digestDateLabel">每日早报</span>
+            <span class="pill" id="digestGenBadge" style="background:var(--accent-soft);color:var(--accent)">智能汇总</span>
+          </div>
+          <div class="digest-controls">
+            <select id="digestSelect" class="hidden" title="查看历史简报"></select>
+            <button type="button" class="btn btn-sm btn-primary hidden" id="btnDigestRun">✨ 立即生成简报</button>
+          </div>
+        </div>
+        <div class="digest-meta" id="digestMeta">正在加载简报…</div>
+        <div class="digest-stats hidden" id="digestStats"></div>
+        <div class="digest-body-wrap">
+          <div class="digest-body collapsed" id="digestBody">
+            <p style="color:var(--muted)">简报加载中…</p>
+          </div>
+          <div class="digest-fade" id="digestFade"></div>
+        </div>
+        <div class="digest-foot">
+          <span id="digestSchedText">每天北京时间 07:00 自动同步官方源并生成简报</span>
+          <button type="button" class="btn btn-sm" id="btnDigestToggle">展开全文 ▾</button>
+        </div>
+      </section>
       <div id="catBar" class="cat-bar" aria-label="按分类筛选"></div>
       <div id="featuredSection">
         <div class="section-head">
@@ -729,6 +781,7 @@ async function checkSession(){
     $("#userBadge").classList.remove("hidden");
     $("#btnSync").classList.remove("hidden");
     $("#btnSources").classList.remove("hidden");
+    $("#btnDigestRun").classList.remove("hidden");
   }catch(_){
     S.me = null;
   }
@@ -826,6 +879,156 @@ async function loadSourcesModal(){
   }
 }
 
+const D = {list:[], current:null, expanded:false, status:null};
+
+function renderMd(md){
+  const lines = String(md||"").split(/\r?\n/);
+  const inline = s => {
+    let t = s;
+    t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
+    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    return t;
+  };
+  let html = "", inUl = false, inOl = false;
+  const closeLists = ()=>{
+    if(inUl){ html += "</ul>"; inUl = false; }
+    if(inOl){ html += "</ol>"; inOl = false; }
+  };
+  for(const raw of lines){
+    const ln = raw.trim();
+    const escaped = esc(ln);
+    if(!ln || /^-{3,}$/.test(ln)){ closeLists(); continue; }
+    let m;
+    if((m = escaped.match(/^##\s+(.*)$/))){
+      closeLists(); html += "<h4>"+inline(m[1])+"</h4>";
+    }else if((m = escaped.match(/^#{1,6}\s+(.*)$/))){
+      closeLists(); html += "<h5>"+inline(m[1])+"</h5>";
+    }else if((m = escaped.match(/^[-*]\s+(.*)$/))){
+      if(inOl){ html += "</ol>"; inOl=false; }
+      if(!inUl){ html += "<ul>"; inUl=true; }
+      html += "<li>"+inline(m[1])+"</li>";
+    }else if((m = escaped.match(/^\d+[.)]\s+(.*)$/))){
+      if(inUl){ html += "</ul>"; inUl=false; }
+      if(!inOl){ html += "<ol style=\"margin:6px 0 10px;padding-left:22px\">"; inOl=true; }
+      html += "<li>"+inline(m[1])+"</li>";
+    }else if((m = escaped.match(/^&gt;\s?(.*)$/))){
+      closeLists(); html += "<blockquote>"+inline(m[1])+"</blockquote>";
+    }else{
+      closeLists(); html += "<p>"+inline(escaped)+"</p>";
+    }
+  }
+  closeLists();
+  return html;
+}
+
+function renderDigest(d){
+  D.current = d;
+  const body = $("#digestBody"), statsEl = $("#digestStats");
+  if(!d){
+    $("#digestDateLabel").textContent = "每日早报";
+    $("#digestGenBadge").textContent = "尚未生成";
+    $("#digestMeta").textContent = "暂未生成简报。系统将在每天北京时间 07:00 自动同步官方数据源并生成本期简报。";
+    statsEl.classList.add("hidden");
+    body.classList.remove("collapsed");
+    body.innerHTML = `<p>第一期简报将于下一个计划时刻自动生成${S.me?"，或点击右上角「立即生成简报」马上生成":""}。</p>`;
+    $("#digestFade").classList.add("hidden");
+    $("#btnDigestToggle").classList.add("hidden");
+    return;
+  }
+  $("#digestDateLabel").textContent = d.digest_date;
+  const isLlm = String(d.generator||"").startsWith("llm:");
+  const gb = $("#digestGenBadge");
+  gb.textContent = isLlm ? "AI 综述" : "智能汇总";
+  gb.title = isLlm ? ("由 omni 模型接口生成：" + d.generator) : "由内置汇总引擎整理生成（配置模型 API Key 后自动升级为 AI 综述）";
+  $("#digestMeta").innerHTML = `<span>统计窗口：<b>${esc((d.window_start||"").slice(0,16).replace("T"," "))}</b> ～ <b>${esc((d.window_end||"").slice(0,16).replace("T"," "))}</b>（北京时间）</span>`
+    + (d.omni_task_id && S.me ? `<span title="已在 omni 工作台任务列表生成记录">✓ 已同步至工作台任务</span>` : "")
+    + (d.error ? `<span style="color:#b45309" title="${esc(d.error)}">模型调用未成功，已自动使用汇总引擎</span>` : "");
+  const st = d.stats || {};
+  const bc = st.by_category || {};
+  let chips = `<span>窗口内新发布 ${st.published_in_window != null ? st.published_in_window : st.sampled} 条</span>`
+    + `<span>涉及 ${st.companies || 0} 家公司</span>`;
+  for(const k of ["model","open_source","product","announcement","research"]){
+    if(bc[k]) chips += `<span>${esc(catMeta(k).label)} ${bc[k]}</span>`;
+  }
+  statsEl.innerHTML = chips;
+  statsEl.classList.remove("hidden");
+
+  body.innerHTML = renderMd(d.markdown || "");
+  $("#btnDigestToggle").classList.remove("hidden");
+  applyDigestExpand();
+}
+
+function applyDigestExpand(){
+  const body = $("#digestBody"), btn = $("#btnDigestToggle"), fade = $("#digestFade");
+  const needFold = body.scrollHeight > 380;
+  body.classList.toggle("collapsed", !D.expanded && needFold);
+  fade.classList.toggle("hidden", D.expanded || !needFold);
+  btn.classList.toggle("hidden", !needFold);
+  btn.textContent = D.expanded ? "收起 ▴" : "展开全文 ▾";
+}
+
+async function loadDigests(selectDate){
+  try{
+    const res = await api("/api/intel/digests?limit=20&full=1");
+    D.list = res.digests || [];
+    D.status = res.status || null;
+    const sel = $("#digestSelect");
+    if(D.list.length){
+      sel.innerHTML = D.list.map((d,i)=>`<option value="${esc(d.digest_date)}">${esc(d.digest_date)}${i===0?"（最新）":""}</option>`).join("");
+      sel.classList.remove("hidden");
+      const want = selectDate || (D.current && D.list.some(x=>x.digest_date===D.current.digest_date) ? D.current.digest_date : D.list[0].digest_date);
+      sel.value = want;
+      renderDigest(D.list.find(x=>x.digest_date===want) || D.list[0]);
+    }else{
+      sel.classList.add("hidden");
+      renderDigest(null);
+    }
+    if(D.status && D.status.daily_time){
+      $("#digestSchedText").textContent = (D.status.enabled
+        ? `每天北京时间 ${D.status.daily_time} 自动同步官方源并生成简报 · 下次运行 ${D.status.next_run_iso.slice(5,16).replace("T"," ")}`
+        : `自动简报定时器当前未开启（每天北京时间 ${D.status.daily_time} 配置）`);
+    }
+  }catch(e){
+    $("#digestMeta").textContent = "简报加载失败：" + e.message;
+  }
+}
+
+async function runDigestNow(){
+  if(!S.me) return;
+  const btn = $("#btnDigestRun");
+  btn.disabled = true; btn.textContent = "生成中…";
+  try{
+    const before = await api("/api/intel/digest/status");
+    const r = await api("/api/intel/digest/run", {method:"POST", body:{sync:true, wait:false}});
+    if(r.busy){ toast("已有简报正在生成，请稍候…"); }
+    else toast("已开始同步官方源并生成简报，预计需要 20～90 秒…", 4500);
+    const t0 = Date.now();
+    const timer = setInterval(async ()=>{
+      try{
+        const st = await api("/api/intel/digest/status");
+        if(!st.job.running){
+          clearInterval(timer);
+          btn.disabled = false; btn.textContent = "✨ 立即生成简报";
+          D.current = null;
+          await loadDigests();
+          if(S.me){ loadOverview(); loadItems(); }
+          if(st.job.last_error){ toast("生成未完成：" + st.job.last_error, 4500); }
+          else toast("简报已生成并更新！");
+        }else if(Date.now() - t0 > 240000){
+          clearInterval(timer);
+          btn.disabled = false; btn.textContent = "✨ 立即生成简报";
+          toast("后台仍在生成中，可稍后刷新查看");
+          loadDigests();
+        }
+      }catch(_){}
+    }, 3000);
+  }catch(e){
+    btn.disabled = false; btn.textContent = "✨ 立即生成简报";
+    toast("触发失败：" + e.message);
+  }
+}
+
 function initEvents(){
   $("#qInput").addEventListener("input", e=>{
     S.q = e.target.value.trim();
@@ -858,6 +1061,12 @@ function initEvents(){
     try{ localStorage.setItem("aiPulseTheme", cur); }catch(_){}
   });
   $("#btnSync").addEventListener("click",()=>startSync(null));
+  $("#btnDigestRun").addEventListener("click",runDigestNow);
+  $("#digestSelect").addEventListener("change",e=>{
+    const d = D.list.find(x=>x.digest_date===e.target.value);
+    if(d) renderDigest(d);
+  });
+  $("#btnDigestToggle").addEventListener("click",()=>{ D.expanded = !D.expanded; applyDigestExpand(); });
   $("#btnSources").addEventListener("click",()=>{ $("#sourcesModalWrap").classList.remove("hidden"); loadSourcesModal(); });
   $("#sourcesModalClose").addEventListener("click",()=>$("#sourcesModalWrap").classList.add("hidden"));
   $("#sourcesModalWrap").addEventListener("click",e=>{ if(e.target===$("#sourcesModalWrap")) $("#sourcesModalWrap").classList.add("hidden"); });
@@ -892,6 +1101,7 @@ async function init(){
   readUrl(); syncControls(); initEvents();
   await loadOverview();
   await loadItems();
+  loadDigests();
   checkSession();
 }
 init();
