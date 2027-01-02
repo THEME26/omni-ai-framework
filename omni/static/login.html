@@ -3,79 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录 · OMNI</title>
+<title>人员登录核验 · TVA 安全门禁</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' fill='%23f26622'/%3E%3Cpath d='M9 13h7v22H9zm11 0h7v22h-7zm11 7h7v15h-7z' fill='%231b1510'/%3E%3C/svg%3E">
 <style>
 :root{
-  --bg:#f4f3ef; --panel:#fffefb; --panel2:#f8f7f3; --soft:#efede6;
-  --line:#e4e2da; --line2:#d0cdc3;
-  --fg:#1b1c1a; --sub:#64635c; --faint:#939087;
-  --accent:#1f5c4d; --accent-fg:#ffffff; --accent-soft:#e2efe9;
-  --bad:#b03a3a; --bad-bg:#f8e4e4;
-  --shadow:0 1px 2px rgba(30,28,20,.04),0 8px 24px rgba(30,28,20,.06);
-}
-@media (prefers-color-scheme: dark){
-  :root{
-    --bg:#131311; --panel:#1b1b18; --panel2:#201f1c; --soft:#242320;
-    --line:#2d2c27; --line2:#3d3b34; --fg:#eceae4; --sub:#a5a298; --faint:#7d7a71;
-    --accent:#7fc3ae; --accent-fg:#10221c; --accent-soft:#1b3128;
-    --bad:#e58b8b; --bad-bg:#351d1d;
-    --shadow:0 1px 2px rgba(0,0,0,.35);
-  }
+  --bg:#15110d; --panel:#211b14; --panel2:#2a2219; --line:#3b3022; --line2:#58472f;
+  --ink:#f3e7d0; --sub:#a18c6c; --amber:#ffb63d; --accent:#f26622; --bad:#e85c3a;
+  --mono:"Courier New",Consolas,monospace;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{
-  font:14px/1.55 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
-  background:var(--bg);color:var(--fg);
+  font:14px/1.55 "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(ellipse at 50% 20%,rgba(242,102,34,.16),transparent 55%),
+    radial-gradient(rgba(255,170,70,.05) 1px,transparent 1.2px);
+  background-size:auto,20px 20px;
+  color:var(--ink);
   display:flex;align-items:center;justify-content:center;padding:24px;
 }
-button,input{font:inherit;color:inherit}
+body::after{
+  content:"";position:fixed;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(0deg,rgba(255,170,50,.025) 0,rgba(255,170,50,.025) 1px,transparent 1px,transparent 3px);
+}
+.gate{width:min(400px,100%);position:relative}
+.gate-top{
+  display:flex;align-items:center;gap:12px;margin-bottom:16px;justify-content:center;
+}
+.tva-emblem{
+  width:44px;height:44px;background:var(--accent);border:2px solid #000;border-radius:3px;
+  display:flex;align-items:center;justify-content:center;box-shadow:3px 3px 0 rgba(242,102,34,.3);
+}
+.gate-top b{font:800 26px var(--mono);letter-spacing:.16em;color:var(--accent);display:block;line-height:1}
+.gate-top span{font:10px var(--mono);color:var(--muted);color:var(--sub);letter-spacing:.08em}
 .login-card{
-  width:min(380px,100%);background:var(--panel);border:1px solid var(--line);
-  border-radius:16px;box-shadow:var(--shadow);padding:28px 26px 22px;
-  display:flex;flex-direction:column;gap:13px;
+  background:var(--panel);border:1px solid var(--line2);border-top:4px solid var(--accent);
+  border-radius:3px;box-shadow:0 20px 50px rgba(0,0,0,.5);padding:24px 26px 22px;
+  display:flex;flex-direction:column;gap:14px;position:relative;
 }
-.brand{font-size:20px;font-weight:800;letter-spacing:.16em}
-.head{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
-h1{font-size:17px;font-weight:680;margin:0}
+.stripe{height:6px;background:repeating-linear-gradient(135deg,var(--accent) 0 10px,#1b1510 10px 20px);margin:-24px -26px 4px;border-bottom:1px solid var(--line)}
+.head h1{font-size:18px;font-weight:800;margin:0 0 4px;color:var(--ink)}
 .sub{font-size:12px;color:var(--sub);margin:0}
-label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--sub)}
+.code-line{font:11px var(--mono);color:var(--amber);letter-spacing:.1em;margin-bottom:6px}
+label{display:flex;flex-direction:column;gap:6px;font:12px var(--mono);color:var(--sub)}
 input{
-  background:var(--panel);border:1px solid var(--line);border-radius:9px;
-  padding:9px 11px;outline:none;color:var(--fg);width:100%;
+  background:var(--panel2);border:1px solid var(--line2);border-radius:2px;
+  padding:10px 12px;outline:none;color:var(--ink);width:100%;font-size:14px;
 }
-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-.err{color:var(--bad);font-size:12px;min-height:0;line-height:1.5}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(242,102,34,.2)}
+.err{color:var(--bad);font-size:12.5px;min-height:0;line-height:1.5}
 .err:empty{display:none}
 .btn{
-  border:0;border-radius:9px;padding:10px 14px;font-weight:650;cursor:pointer;
-  background:var(--accent);color:var(--accent-fg);margin-top:2px;
+  border:0;border-radius:2px;padding:11px 14px;font-weight:800;cursor:pointer;font-size:14px;letter-spacing:.08em;
+  background:var(--accent);color:#17110b;margin-top:4px;
 }
-.btn:hover{filter:brightness(1.06)}
+.btn:hover{filter:brightness(1.08)}
 .btn:disabled{opacity:.55;cursor:default}
-.hint{font-size:11px;color:var(--faint);line-height:1.6;margin:2px 0 0}
+.hint{font-size:11.5px;color:var(--sub);line-height:1.65;margin:0;border-top:1px dashed var(--line2);padding-top:12px}
+.back-link{color:var(--amber);text-decoration:none;font-size:12px}
+.back-link:hover{text-decoration:underline}
 </style>
 </head>
 <body>
-<main>
+<div class="gate">
+  <div class="gate-bottom" style="display:none"></div>
+  <div class="gate-top">
+    <span class="tva-emblem">
+      <svg width="26" height="26" viewBox="0 0 48 48"><path d="M8 12h8v24H8zm12 0h8v24h-8zm12 8h8v16h-8z" fill="#1b1510"/></svg>
+    </span>
+    <div><b>TVA</b><span>SECURITY CHECKPOINT // 安全门禁</span></div>
+  </div>
   <form id="loginForm" class="login-card" autocomplete="on" novalidate>
-    <div class="brand">OMNI</div>
+    <div class="stripe"></div>
     <div class="head">
-      <h1>登录</h1>
-      <p class="sub">使用账号密码进入 omni 工作台</p>
-      <p class="sub" style="margin-top:6px"><a href="/" style="color:var(--accent);text-decoration:none">← 返回 AI 公司动向门户</a></p>
+      <div class="code-line">CLEARANCE LEVEL 4 // AGENT AUTH</div>
+      <h1>时间变异管理局 · 人员登录核验</h1>
+      <p class="sub" style="margin-top:6px">验证探员身份后进入 omni 主控工作台</p>
+      <p class="sub" style="margin-top:8px"><a class="back-link" href="/">← 返回时间线监测终端（AI Pulse）</a></p>
     </div>
-    <label>用户名
+    <label>探员编号 // OPERATOR ID（用户名）
       <input id="username" name="username" autocomplete="username" maxlength="64" autofocus>
     </label>
-    <label>密码
+    <label>通行密钥 // ACCESS CODE（密码）
       <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200">
     </label>
     <div class="err" id="err" role="alert"></div>
-    <button type="submit" class="btn" id="submitBtn">登录</button>
-    <p class="hint">API Key 由每个账号登录后在「配置」页自行填写，按账号隔离、加密存放。</p>
+    <button type="submit" class="btn" id="submitBtn">核验并登录 →</button>
+    <p class="hint">API Key 由每个账号登录后在「配置」页自行填写，按账号隔离、加密存放。未经授权请勿篡改神圣时间线。</p>
   </form>
-</main>
+</div>
 <script>
 const $ = s => document.querySelector(s);
 const err = $("#err"), btn = $("#submitBtn");
@@ -86,7 +103,7 @@ $("#loginForm").addEventListener("submit", async e => {
   const password = $("#password").value;
   if (!username || !password) { err.textContent = "请输入用户名和密码"; return; }
   btn.disabled = true;
-  btn.textContent = "登录中…";
+  btn.textContent = "身份核验中…";
   try {
     const r = await fetch("/api/auth/login", {
       method: "POST",
@@ -108,7 +125,7 @@ $("#loginForm").addEventListener("submit", async e => {
     err.textContent = "无法连接服务器，请稍后再试";
   } finally {
     btn.disabled = false;
-    btn.textContent = "登录";
+    btn.textContent = "核验并登录 →";
   }
 });
 </script>
